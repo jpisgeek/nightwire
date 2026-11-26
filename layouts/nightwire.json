@@ -1,0 +1,229 @@
+{
+  "id": "root",
+  "type": "row",
+  "children": [
+    {
+      "id": "sidebar",
+      "type": "column",
+      "children": [
+        {
+          "id": "sidebar-head",
+          "type": "block",
+          "content": {
+            "mod": "nightwire-sidebar",
+            "props": {
+              "part": "head"
+            }
+          },
+          "size": {
+            "px": 46
+          },
+          "window_drag": true
+        },
+        {
+          "id": "sidebar-nav",
+          "type": "block",
+          "content": {
+            "mod": "nightwire-sidebar",
+            "props": {
+              "part": "nav"
+            }
+          },
+          "size": {
+            "px": 156
+          }
+        },
+        {
+          "id": "sidebar-lists",
+          "type": "block",
+          "content": {
+            "mod": "nightwire-sidebar",
+            "props": {
+              "part": "list"
+            }
+          },
+          "size": {
+            "weight": 1
+          },
+          "min": 120
+        },
+        {
+          "id": "sidebar-footer",
+          "type": "block",
+          "content": {
+            "mod": "nightwire-sidebar",
+            "props": {
+              "part": "foot"
+            }
+          },
+          "size": {
+            "px": 60
+          }
+        }
+      ],
+      "size": {
+        "px": 268
+      },
+      "min": 44,
+      "max": 460,
+      "background": "#101012d9"
+    },
+    {
+      "id": "work-column",
+      "type": "column",
+      "children": [
+        {
+          "id": "fleet",
+          "type": "block",
+          "content": {
+            "mod": "nightwire-fleet"
+          },
+          "size": {
+            "px": 174
+          },
+          "min": 36,
+          "max": 300,
+          "background": "#141416dc"
+        },
+        {
+          "id": "work-body",
+          "type": "row",
+          "children": [
+            {
+              "id": "main-stack",
+              "type": "stack",
+              "children": [
+                {
+                  "id": "work",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "nightwire-pane"
+                        },
+                        "reveal": "always",
+                        "height": 30,
+                        "position": "top"
+                      },
+                      "background": "#25252848",
+                      "border": {
+                        "width": 1,
+                        "color": "#50545c88"
+                      },
+                      "focus": {
+                        "width": 2,
+                        "color": "#74f5e1"
+                      },
+                      "veil": 0.09000000357627869,
+                      "radius": 10,
+                      "gap": 8,
+                      "lone": true
+                    }
+                  },
+                  "background": {
+                    "image": "mods/nightwire-fleet/glass-blocks-v2.svg",
+                    "fit": "cover"
+                  },
+                  "padding": 10
+                },
+                {
+                  "id": "home",
+                  "type": "block",
+                  "content": {
+                    "mod": "nightwire-home"
+                  },
+                  "background": {
+                    "gradient": [
+                      "#0a0a0a",
+                      "#191018"
+                    ],
+                    "angle": 135
+                  }
+                }
+              ],
+              "active": "work",
+              "size": {
+                "weight": 1
+              },
+              "min": 0
+            },
+            {
+              "id": "panel",
+              "type": "column",
+              "children": [
+                {
+                  "id": "panel-body",
+                  "type": "stack",
+                  "children": [
+                    {
+                      "id": "files",
+                      "type": "block",
+                      "content": {
+                        "mod": "files"
+                      }
+                    },
+                    {
+                      "id": "changes",
+                      "type": "block",
+                      "content": {
+                        "mod": "changes"
+                      }
+                    }
+                  ],
+                  "active": "files",
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 0
+                }
+              ],
+              "size": {
+                "px": 368
+              },
+              "min": 280,
+              "max": 900,
+              "hidden": true,
+              "background": "canvas",
+              "padding": 10
+            }
+          ],
+          "gap": 0
+        },
+        {
+          "id": "status",
+          "type": "block",
+          "content": {
+            "mod": "nightwire-status"
+          },
+          "size": {
+            "px": 30
+          },
+          "border": {
+            "width": 1,
+            "color": "#383a4066"
+          }
+        }
+      ]
+    }
+  ],
+  "background": "#0a0a0acc",
+  "theme": "nightwire",
+  "terminal_padding": [
+    16,
+    20
+  ],
+  "terminal_opacity": 0.62,
+  "divider": {
+    "width": 1,
+    "color": "#383a4066"
+  },
+  "titlebar": "none",
+  "traffic_lights": [
+    16,
+    15
+  ],
+  "preview": "layouts/nightwire.svg",
+  "window_blur": true
+}

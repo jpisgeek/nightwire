@@ -1,0 +1,5 @@
+*.d.ts
+jsconfig.json
+__pycache__/
+.demo-venv/
+.DS_Store

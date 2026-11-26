@@ -1,0 +1,37 @@
+# Nightwire
+
+```console
+$ herdr-app do layout.switch '{"name":"nightwire"}'
+```
+
+Static Noir terminal colors. Cyan focus. Hot-pink activity. A fleet strip across the top shows which machine, space, session and pane each agent belongs to.
+
+![Nightwire: animated mockup with fictional agents and projects](assets/demo.gif)
+
+[Watch the MP4](assets/demo.mp4) · [Still preview](preview.png)
+
+The demo uses fictional machines, agents and projects. Typing, ASCII art and signal bars are scripted terminal content inspired by [my profile](https://github.com/jpisgeek/jpisgeek); they are not built-in agent output. The layout animates status indicators and attention pulses. Background artwork is static.
+
+## What you get
+
+- A top fleet strip groups panes by machine → space → session. Click a pane pill to jump straight to it.
+- All spaces / This space filters, a collapse control, and matching P1/P2 terminal headers.
+- Smoky translucent panels, restrained borders, and two backgrounds: Glass blocks and Pink aurora.
+- Rex Static Noir terminal ANSI colors, with cyan focus and hot-pink working indicators in the UI.
+- Live agent sessions stay under Today across workstreams. The session filter says whether you are seeing all spaces or just one.
+- Working indicators spin or pulse; blocked and done states draw attention until you inspect them.
+- Home composer, agent picker, remote machine selection, and optional Home/Work shortcuts.
+
+## Install
+
+```sh
+git clone https://github.com/jpisgeek/nightwire.git
+cd nightwire
+sh install.sh
+```
+
+The installer refuses to overwrite an existing layout and leaves your keybindings alone. See [INSTALL.md](INSTALL.md) for setup and customization.
+
+[RECIPE.md](RECIPE.md) describes the layout and how to rebuild it. [DEMO.md](DEMO.md) describes the mock animation and how it was generated.
+
+Also available: [Neon Custom](https://github.com/jpisgeek/neon-custom).
