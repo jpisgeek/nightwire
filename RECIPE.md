@@ -8,9 +8,9 @@ A near-black Herdr window with a top fleet placement strip, a compact workstream
 
 The root is a row. The 268 px sidebar can shrink to a rail (44 px minimum, 460 px maximum). It holds a 46 px draggable header, 156 px navigation area, scrolling workstreams and sessions, and a 60 px footer. Workstreams nest their sessions. Sessions also appear by recency with machine chips and space marks.
 
-The right column begins with a 174 px fleet block (36–300 px), then the work area, then a 30 px status bar. The fleet has a 30 px header and horizontally scrolling, 240 px cards. Each card names its machine, space and session, then wraps rounded pane pills with P numbers, agent names and status.
+The right column begins with a 174 px fleet block (36–300 px), then the work area, then a 30 px status bar. The fleet has a 30 px header and horizontally scrolling, 240 px cards. Each card names its machine, space and session, then wraps rounded pane pills with P numbers, agent names and status. A last row lists the session's sub-agents (live terminals started from its panes with `hc run`, by recorded parent): up to two chips with a status dot, `role: name` when a role label is set, and +N for the rest.
 
-The work area has a stack with the current tab and a Home composer. Panes have 30 px headers, 10 px corners, 8 px gaps, 1 px neutral borders and a 2 px cyan focused border. Terminal opacity is 0.62, window blur is enabled, inactive panes use a 0.09 veil, and the focused header is smoky grey. The hidden 368 px Files/Changes panel opens through More or the status bar.
+The work area has a stack with the current tab and a Home composer. Panes have 30 px headers, 10 px corners, 8 px gaps, 1 px neutral borders and a 2 px cyan focused border. Terminal opacity is 0.62, window blur is enabled, inactive panes use a 0.09 veil, and the focused header is smoky grey. The hidden 368 px Files/Changes/Exchange panel opens through More or the status bar. Exchange appears there only once ~/.config/herdr-app/nightwire-exchange.json names a repo.
 
 Background is #0a0a0a, foreground #ededed, selection #333333 and cursor #ff3b30. The 16 terminal ANSI values match Rex Static Noir. UI surfaces range from #101012 to #26262b. Focus is #74f5e1; working is #ff49c6; blocked is #ff6e64; done is #b7e2a3. Use the exact values in themes/nightwire.json. Home has a subtle black-to-plum gradient.
 
@@ -26,11 +26,11 @@ Background is #0a0a0a, foreground #ededed, selection #333333 and cursor #ff3b30.
 
 ## Built from
 
-layouts/nightwire.json defines root → sidebar + work-column. work-column holds fleet, work-body and status. work-body holds main-stack (work/home) and hidden panel (files/changes).
+layouts/nightwire.json defines root → sidebar + work-column. work-column holds fleet, work-body and status. work-body holds main-stack (work/home) and hidden panel (files/changes/exchange).
 
-Nine namespaced mods: sidebar (props.part head/nav/list/foot/machines), status, pane (app props pane/terminal), home, agents, machines, agent-list, more, fleet. Machine helpers are duplicated across sidebar/status/pane/fleet. All namespaces and asset paths begin nightwire.
+Ten namespaced mods: sidebar (props.part head/nav/list/foot/machines), status, pane (app props pane/terminal), home, agents, machines, agent-list, more, fleet, exchange. Machine helpers are duplicated across sidebar/status/pane/fleet. All namespaces and asset paths begin nightwire.
 
-The native gpui-kit and gpui-base APIs build flex views and native .loop/.spin animations. Herdr supplies spaces, tabs through spaces(), panes, terminals, agents, machines, theme, layout, props, shared/setShared, nextCommand, overlays and run. Fleet uses space.select, tab.select, layout.select, pane.focus, layout.resize and layout.set. Standard app mods supply files, changes, new-menu, picker, menu and machine-add; standard icon folders include workspace-chrome, tabs, pane and files. No external service or executable is invoked directly by these mods.
+The native gpui-kit and gpui-base APIs build flex views and native .loop/.spin animations. Herdr supplies spaces, tabs through spaces(), panes, terminals, agents, machines, theme, layout, props, shared/setShared, nextCommand, overlays and run. Fleet uses space.select, tab.select, layout.select, pane.focus, layout.resize and layout.set. Standard app mods supply files, changes, new-menu, picker, menu and machine-add; standard icon folders include workspace-chrome, tabs, pane and files. Fleet sub-agent chips use terminal.peek. Only nightwire-exchange runs an executable: read-only git commands (ls-files, log, grep, show) against the configured repo, on that machine, every 30 seconds while its panel is shown. Status checks for its config file every 30 seconds and shares the result as nightwire.exchange.configured. No other external service or executable is invoked by these mods.
 
 ## Watch out
 

@@ -4,10 +4,23 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, spaces, agents, theme, run, window, keys, layout, openOverlay, nextCommand } from "herdr";
+import { checking, spaces, agents, theme, run, window, keys, layout, openOverlay, nextCommand, appHome, readTextFile, shared, setShared } from "herdr";
 import { machineChip, machineInfo } from "./machine.js";
 
 const I = (name) => `mods/workspace-chrome/${name}.svg`;
+
+// The Exchange panel only appears once ~/.config/herdr-app/nightwire-exchange.json
+// names a repo. This bar is always shown, so it checks for that file and tells
+// the other mods (the More menu) through shared state.
+const EXCHANGE_KEY = "nightwire.exchange.configured";
+async function exchangeConfigured() {
+  const text = await readTextFile(appHome() + "/nightwire-exchange.json").catch(() => null);
+  try {
+    return typeof JSON.parse(text ?? "null")?.path === "string";
+  } catch {
+    return false;
+  }
+}
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -21,6 +34,12 @@ function find(node, id) {
 export default class JasonNeonStatus extends View {
   init(_props, cx) {
     if (checking()) return;
+    const probe = async () => {
+      const ok = await exchangeConfigured();
+      if (ok !== (shared(EXCHANGE_KEY) === true)) setShared(EXCHANGE_KEY, ok);
+    };
+    cx.spawn(async () => probe());
+    cx.timer.every(30000, (cx) => cx.spawn(async () => probe()));
     // Herdr delivers commands only to visible mods, so listen outside the sidebar.
     cx.spawn(async () => {
       for (;;) {
@@ -120,7 +139,9 @@ export default class JasonNeonStatus extends View {
         .when(needs > 0, (el) => el.child(div().text_color(t.accent).loop("opacity", { from: 0.35, to: 1, period: 900 }).child(`· ${needs} need attention`))))
       .child(h_flex().flex_none().h(20).rounded(6).border_1().border_color(t.border).overflow_hidden()
         .child(this.panel(t, "files", "Files", "mods/files/file.svg", open, body?.active === "files"))
-        .child(this.panel(t, "changes", "Changes", "mods/workspace-chrome/git-compare.svg", open, body?.active === "changes")))
+        .child(this.panel(t, "changes", "Changes", "mods/workspace-chrome/git-compare.svg", open, body?.active === "changes"))
+        .when(shared(EXCHANGE_KEY) === true && Boolean(find(root, "exchange")), (el) =>
+          el.child(this.panel(t, "exchange", "Exchange", I("archive"), open, body?.active === "exchange"))))
       .child(div().id("nightwire-palette").flex_none().cursor_pointer().hover((s) => s.text_color(t.muted)).on_click(() => run("app.palette")).child(this.hint()));
   }
 }

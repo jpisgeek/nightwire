@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the nightwire layout, its theme and its eight mods into Herdr.
+# Installs the nightwire layout, its theme and its mods into Herdr.
 # It never overwrites: if a name is already taken, it stops and changes nothing.
 # It leaves keys.json alone; see INSTALL.md for the two optional shortcuts.
 # Usage: sh install.sh            (Herdr home ~/.config/herdr-app)
@@ -9,7 +9,7 @@ set -eu
 SRC=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=${HERDR_APP_HOME:-"$HOME/.config/herdr-app"}
 NAME=nightwire
-MODS="sidebar status pane home agent-list more agents machines fleet"
+MODS="sidebar status pane home agent-list more agents machines fleet exchange"
 
 if [ ! -d "$HOME_DIR" ]; then
   echo "Herdr home not found: $HOME_DIR. Start Herdr once, then run this again." >&2
@@ -47,3 +47,4 @@ done
 herdr-app do layout.switch "{\"name\":\"$NAME\"}" >/dev/null 2>&1 && echo "Switched to the $NAME layout." \
   || echo "Installed. Herdr is not running: switch with Ctrl-Shift-L after it starts."
 echo "To give your machines short names and colours, edit MACHINES in machine.js (see INSTALL.md)."
+echo "Optional: the Exchange panel and the role templates are described in INSTALL.md."

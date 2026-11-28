@@ -5,6 +5,26 @@ import { machineChip, machineInfo } from "./machine.js";
 
 import { backgrounds, backgroundIndex, cycleBackground } from "./backgrounds.js";
 
+const SUB_SHOWN = 2; // sub-agent chips per card before "+N"
+
+// Sub-agents (terminals an agent started with `hc run`) have no pane, so the
+// pane chips never show them. Collect every live descendant of this tab's
+// pane terminals, nearest first, using the `parent` herdr-core records.
+function subAgents(group, all) {
+  const seen = new Set(group.map(p => p.terminal).filter(Boolean));
+  const out = [];
+  let frontier = seen;
+  for (let depth = 0; depth < 4 && frontier.size; depth++) {
+    const next = all.filter(x => x.state === "live" && frontier.has(x.parent) && !seen.has(x.address));
+    next.forEach(x => seen.add(x.address));
+    out.push(...next);
+    frontier = new Set(next.map(x => x.address));
+  }
+  return out;
+}
+
+const statusWord = (s) => (s === "blocked" ? "Needs you" : s || "Running");
+
 export default class Fleet extends View {
   init(_props, cx) {
     cx.spawn(async () => {
@@ -20,11 +40,35 @@ export default class Fleet extends View {
       .bg(on ? t.selected : "#00000000").text_color(on ? t.foreground : t.dim)
       .cursor_pointer().hover(el => el.bg(t.hover)).on_click(action).child(text);
   }
+  // One quiet row under the pane chips: a sub-agent's name, its `role` label
+  // if it has one, and a status dot. Click peeks at it without giving it a pane.
+  subRow(t, tab, subs, names) {
+    if (!subs.length) return div();
+    const chip = (x) => {
+      const name = x.name || x.template || x.program?.name || x.address;
+      const role = x.labels?.role;
+      const parent = names.get(x.parent) || x.parent;
+      return h_flex().id(`fleet-sub-${x.address}`).flex_none().max_w(96).h(16).px(5).gap(4).items_center()
+        .rounded(5).bg("#1a1a1c88").cursor_pointer().hover(el => el.bg(t.hover))
+        .tooltip(`${name}${role ? ` · ${role}` : ""} · ${statusWord(x.status)}\n${x.address}, started by ${parent}`)
+        .on_click(() => run("terminal.peek", { terminal: x.address }))
+        .child(div().size(5).flex_none().rounded_full().bg(t[x.status] ?? t.dim))
+        .child(div().min_w(0).truncate().text_size(9.5).text_color(t.muted).child(role ? `${role}: ${name}` : name));
+    };
+    const extra = subs.length - SUB_SHOWN;
+    return h_flex().id(`fleet-subs-${tab.id}`).gap(4).items_center()
+      .child(div().flex_none().text_size(9.5).text_color(t.dim).child("↳"))
+      .children(subs.slice(0, SUB_SHOWN).map(chip))
+      .when(extra > 0, el => el.child(div().id(`fleet-subs-more-${tab.id}`).flex_none().text_size(9.5).text_color(t.dim)
+        .tooltip(subs.slice(SUB_SHOWN).map(x => x.name || x.address).join("\n")).child(`+${extra}`)));
+  }
+
   render() {
     const t = theme();
     const allSpaces = spaces();
     const allPanes = panes();
-    const names = new Map(terminals().map(item => [item.address, item.name]));
+    const allTerminals = terminals();
+    const names = new Map(allTerminals.map(item => [item.address, item.name]));
     const current = shared("nightwire.fleet.current") === true;
     const collapsed = shared("nightwire.fleet.collapsed") === true;
     const list = (current ? allSpaces.filter(s => s.active) : allSpaces).flatMap(space =>
@@ -75,7 +119,8 @@ export default class Fleet extends View {
               .child(div().text_size(9).text_color(p.focused ? t.accent : t.dim).child(`P${index+1}`))
               .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(name)))
             .child(div().text_size(9).text_color(t[p.status] ?? t.dim).child(status));
-        })))))
+        })))
+        .child(this.subRow(t, tab, subAgents(group, allTerminals), names))))
       .when(list.length === 0, el => el.child(div().text_color(t.dim).child("No panes in this space"))));
   }
 }

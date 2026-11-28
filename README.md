@@ -21,6 +21,8 @@ The demo uses fictional machines, agents and projects. Typing, ASCII art and sig
 - Live agent sessions stay under Today across workstreams. The session filter says whether you are seeing all spaces or just one.
 - Working indicators spin or pulse; blocked and done states draw attention until you inspect them.
 - Home composer, agent picker, remote machine selection, and optional Home/Work shortcuts.
+- Sub-agents started with `hc run` appear under the session that started them, with their role.
+- Optional: an Exchange panel that reads an agent-exchange Git repo (open handoffs, verdicts, recent commits), and lead/worker/reviewer templates for herdr-core. Both are off until you set them up; see [INSTALL.md](INSTALL.md).
 
 ## Install
 

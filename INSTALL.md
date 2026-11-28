@@ -18,8 +18,8 @@
    `$HERDR_APP_HOME`):
    - `layouts/nightwire.json` and `layouts/nightwire.svg`
    - `themes/nightwire.json`
-   - nine mods: `nightwire-sidebar`, `-status`, `-pane`, `-home`,
-     `-agent-list`, `-more`, `-agents`, `-machines` and `-fleet`
+   - ten mods: `nightwire-sidebar`, `-status`, `-pane`, `-home`,
+     `-agent-list`, `-more`, `-agents`, `-machines`, `-fleet` and `-exchange`
 
    It then checks each mod and switches Herdr to the layout.
 
@@ -48,6 +48,51 @@ There are four identical copies of `machine.js`, in
 `mods/nightwire-sidebar`, `mods/nightwire-status` and
 `mods/nightwire-pane` and `mods/nightwire-fleet`, because Herdr mods cannot import from each other.
 Change all four. Herdr loads the change immediately.
+
+## Exchange panel (optional)
+
+The Exchange panel is a read-only view of an agent-exchange Git repo: the
+record agents hand work through (briefs, verdicts, approvals, receipts). It
+lists open handoffs, the latest verdicts and recent commits, and shows a
+file's committed text when you click its row. It runs `git` (ls-files, log,
+grep, show) and never writes.
+
+It stays out of sight until you point it at a repo. Create
+`~/.config/herdr-app/nightwire-exchange.json`:
+
+```json
+{ "machine": "my-studio", "path": "git/agent-exchange" }
+```
+
+`machine` is a name from `hc machine ls`; leave it out for this computer.
+`path` is absolute, or from that machine's home. Within 30 seconds an
+Exchange switch appears in the status bar and the More menu. The panel
+reads this layout:
+
+```text
+workspaces/<to>/in/from-<from>/<handoff>/syn.md | syn-ack.md | ack.md
+workspaces/<id>/out/<project>/...verdict... or ...review...
+```
+
+A handoff is open with only `syn.md`, claimed with `syn-ack.md`, and closed
+with `ack.md`. A verdict's text comes from a `verdict:` frontmatter line or
+its first line containing PASS or FAIL.
+
+## Role templates (optional)
+
+`extras/templates` holds three herdr-core templates, `lead`, `worker` and
+`reviewer`, that follow the same exchange workflow. Install them on each
+machine whose agents start helpers:
+
+```sh
+sh extras/deploy-templates.sh             # this computer
+sh extras/deploy-templates.sh my-studio   # another machine (macOS or Linux)
+```
+
+Then `hc run --bg --name review --label role=reviewer reviewer "<task>"`
+starts a reviewer with its instructions. The fleet strip shows sub-agents
+under the session that started them, with their `role` label. The templates
+run Codex; to use another agent CLI, change each file's `command:` line.
 
 ## Optional shortcuts
 

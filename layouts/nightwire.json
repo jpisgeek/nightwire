@@ -170,6 +170,13 @@
                       "content": {
                         "mod": "changes"
                       }
+                    },
+                    {
+                      "id": "exchange",
+                      "type": "block",
+                      "content": {
+                        "mod": "nightwire-exchange"
+                      }
                     }
                   ],
                   "active": "files",

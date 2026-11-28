@@ -2,7 +2,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { theme, run, closeOverlay, props, layout, window } from "herdr";
+import { theme, run, closeOverlay, props, layout, window, shared } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -38,7 +38,10 @@ export default class JasonNeonMore extends View {
   render() {
     const t = theme();
     const chrome = window();
-    const panel = find(layout(), "panel");
+    const root = layout();
+    const panel = find(root, "panel");
+    // Set by nightwire-status once nightwire-exchange.json names a repo.
+    const exchange = shared("nightwire.exchange.configured") === true && Boolean(find(root, "exchange"));
     const show = (child) => {
       run("layout.select", { stack: "panel-body", child });
       run("layout.show", { id: "panel" });
@@ -50,6 +53,7 @@ export default class JasonNeonMore extends View {
       .bg(t.popover)
       .child(this.item(t, "more-files", "mods/files/file.svg", "Files", () => show("files")))
       .child(this.item(t, "more-changes", "mods/workspace-chrome/git-compare.svg", "Changes", () => show("changes")))
+      .when(exchange, (el) => el.child(this.item(t, "more-exchange", "mods/workspace-chrome/archive.svg", "Exchange", () => show("exchange"))))
       .when(Boolean(panel && !panel.hidden), (el) => el.child(this.item(t, "more-close-panel", "mods/pane/close.svg", "Close the panel", () => run("layout.hide", { id: "panel" }))))
       .child(divider())
       .child(this.item(t, "more-sidebar", "mods/workspace-chrome/sidebar.svg", "Toggle sidebar", () => run("nightwire-status.toggle-sidebar")))

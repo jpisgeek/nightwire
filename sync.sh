@@ -9,7 +9,7 @@ set -eu
 REPO=$(cd "$(dirname "$0")" && pwd)
 SRC=${HERDR_APP_HOME:-"$HOME/.config/herdr-app"}
 NAME=nightwire
-PARTS="sidebar status pane home agent-list more agents machines fleet"
+PARTS="sidebar status pane home agent-list more agents machines fleet exchange"
 
 [ -f "$SRC/layouts/$NAME.json" ] || { echo "No $NAME layout in $SRC" >&2; exit 1; }
 
