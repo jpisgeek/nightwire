@@ -26,7 +26,32 @@
 3. To go back to your previous layout, press Ctrl-Shift-L.
 
 The script never overwrites. If one of these names already exists, it stops and
-copies nothing. Remove or rename the old files, then run it again.
+copies nothing. To replace an earlier install, see [Update](#update).
+
+## Update
+
+From the folder that holds your clone:
+
+```sh
+git -C nightwire pull
+sh nightwire/install.sh --update
+```
+
+The script moves your current Nightwire layout, theme and mods to
+`~/.config/herdr-app/nightwire-backups/<time>/`, copies in the new ones,
+checks each mod and switches to the layout. Nothing is deleted. Your
+`machine.js` in each mod is kept, so your machine names and colours carry
+over. `nightwire-exchange.json` and `keys.json` are left alone. If you
+edited the layout, the theme or a mod's code yourself, copy those changes
+over from the backup folder.
+
+If an agent added Nightwire from the herdr.dev gallery and kept the
+`nightwire` names, clone the repo and run the same two commands. If it
+renamed anything, the script won't find those files; ask the agent to update
+them from the repo instead.
+
+To go back, switch to another layout, then copy the files from the backup
+folder back into `~/.config/herdr-app`.
 
 ## Name your machines
 
@@ -111,7 +136,8 @@ yours and Herdr stops updating its default shortcuts.
 
 ## Remove
 
-Switch to another layout, then delete the files that step 2 copied.
+Switch to another layout, then delete the files that step 2 copied, and
+`nightwire-backups` if you have updated before.
 
 ## Previous names
 

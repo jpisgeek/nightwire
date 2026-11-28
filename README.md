@@ -32,9 +32,13 @@ cd nightwire
 sh install.sh
 ```
 
-The installer refuses to overwrite an existing layout and leaves your keybindings alone. See [INSTALL.md](INSTALL.md) for setup and customization.
+The installer refuses to overwrite an existing layout and leaves your keybindings alone. To update an earlier install, `git pull` and run `sh install.sh --update`: it moves the old files to a backup folder and keeps your machine names. See [INSTALL.md](INSTALL.md) for setup, updates and customization.
 
 [RECIPE.md](RECIPE.md) describes the layout and how to rebuild it. [DEMO.md](DEMO.md) describes the mock animation and how it was generated.
+
+## Feedback
+
+Trying it out? Tell me what works, what breaks and what you'd change. [Open an issue](https://github.com/jpisgeek/nightwire/issues/new/choose) with what you did, what happened, your Herdr version (`herdr-app --version`) and your OS. If you attach a screenshot, blur machine names and paths first: the fleet strip, status bar and Exchange panel show them.
 
 Also available: [Neon Custom](https://github.com/jpisgeek/neon-custom).
 

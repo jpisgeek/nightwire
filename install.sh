@@ -1,10 +1,20 @@
 #!/bin/sh
 # Installs the nightwire layout, its theme and its mods into Herdr.
-# It never overwrites: if a name is already taken, it stops and changes nothing.
+# It never overwrites or deletes. If a name is already taken, it stops and
+# changes nothing, unless you pass --update: then it first moves the old files
+# to nightwire-backups/<time>/ in the Herdr home and keeps your machine.js.
 # It leaves keys.json alone; see INSTALL.md for the two optional shortcuts.
 # Usage: sh install.sh            (Herdr home ~/.config/herdr-app)
+#        sh install.sh --update   (replace an earlier install)
 #        HERDR_APP_HOME=/path sh install.sh
 set -eu
+
+UPDATE=0
+case "${1:-}" in
+  "") ;;
+  --update) UPDATE=1 ;;
+  *) echo "Usage: sh install.sh [--update]" >&2; exit 2 ;;
+esac
 
 SRC=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=${HERDR_APP_HOME:-"$HOME/.config/herdr-app"}
@@ -17,33 +27,58 @@ if [ ! -d "$HOME_DIR" ]; then
 fi
 command -v herdr-app >/dev/null 2>&1 || { echo "herdr-app is not on PATH. Start Herdr once, then run this again." >&2; exit 1; }
 
-# 1. Stop if any name is taken.
+# 1. Stop if any name is taken, unless this is an update.
 taken=""
 for f in layouts/$NAME.json layouts/$NAME.svg themes/$NAME.json; do
   [ -e "$HOME_DIR/$f" ] && taken="$taken $f"
 done
 for m in $MODS; do [ -e "$HOME_DIR/mods/$NAME-$m" ] && taken="$taken mods/$NAME-$m"; done
-if [ -n "$taken" ]; then
+if [ -n "$taken" ] && [ "$UPDATE" -eq 0 ]; then
   echo "These already exist in $HOME_DIR:$taken" >&2
-  echo "Nothing was copied. Remove or rename them first." >&2
+  echo "Nothing was copied. To replace an earlier install, run: sh install.sh --update" >&2
   exit 1
 fi
 
-# 2. Copy. Mods first, so the layout finds them when it loads.
+# 2. On an update, move the old files aside. Nothing is deleted.
+BACKUP=""
+if [ -n "$taken" ]; then
+  BACKUP="$HOME_DIR/$NAME-backups/$(date +%Y%m%d-%H%M%S)-$$"
+  for f in $taken; do
+    mkdir -p "$BACKUP/$(dirname "$f")"
+    mv "$HOME_DIR/$f" "$BACKUP/$f"
+  done
+  echo "Moved the old files to $BACKUP"
+fi
+
+# 3. Copy. Mods first, so the layout finds them when it loads.
 mkdir -p "$HOME_DIR/mods" "$HOME_DIR/layouts" "$HOME_DIR/themes"
 for m in $MODS; do cp -R "$SRC/mods/$NAME-$m" "$HOME_DIR/mods/$NAME-$m"; done
+# On an update, put your machine.js (machine names and colours) back in each mod.
+if [ -n "$BACKUP" ]; then
+  for m in $MODS; do
+    old="$BACKUP/mods/$NAME-$m/machine.js" new="$HOME_DIR/mods/$NAME-$m/machine.js"
+    if [ -f "$old" ] && [ -f "$new" ] && ! cmp -s "$old" "$new"; then
+      cp "$old" "$new"
+      echo "kept your machine.js: $NAME-$m"
+    fi
+  done
+fi
 cp "$SRC/themes/$NAME.json" "$HOME_DIR/themes/"
 cp "$SRC/layouts/$NAME.svg" "$HOME_DIR/layouts/"
 cp "$SRC/layouts/$NAME.json" "$HOME_DIR/layouts/"
 
-# 3. Check each mod.
+# 4. Check each mod.
 fail=0
 for m in $MODS; do
   if herdr-app check "$HOME_DIR/mods/$NAME-$m" >/dev/null 2>&1; then echo "check passed: $NAME-$m"; else echo "check FAILED: $NAME-$m" >&2; fail=1; fi
 done
-[ "$fail" -eq 0 ] || { echo "Run: herdr-app check $HOME_DIR/mods/<name> to see the error." >&2; exit 1; }
+if [ "$fail" -ne 0 ]; then
+  echo "Run: herdr-app check $HOME_DIR/mods/<name> to see the error." >&2
+  [ -z "$BACKUP" ] || echo "Your previous files are in $BACKUP" >&2
+  exit 1
+fi
 
-# 4. Show the layout. Ctrl-Shift-L switches back.
+# 5. Show the layout. Ctrl-Shift-L switches back.
 herdr-app do layout.switch "{\"name\":\"$NAME\"}" >/dev/null 2>&1 && echo "Switched to the $NAME layout." \
   || echo "Installed. Herdr is not running: switch with Ctrl-Shift-L after it starts."
 echo "To give your machines short names and colours, edit MACHINES in machine.js (see INSTALL.md)."
