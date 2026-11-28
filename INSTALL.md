@@ -54,8 +54,13 @@ Change all four. Herdr loads the change immediately.
 The Exchange panel is a read-only view of an agent-exchange Git repo: the
 record agents hand work through (briefs, verdicts, approvals, receipts). It
 lists open handoffs, the latest verdicts and recent commits, and shows a
-file's committed text when you click its row. It runs `git` (ls-files, log,
-grep, show) and never writes.
+file when you click its row. It reads the working tree, so files an agent
+wrote but hasn't committed yet appear too, marked `uncommitted`, with their
+count under the header. Next to that count it shows whether the branch has an
+upstream and how far it is ahead or behind as of the last fetch (`local only`
+when there is none). It runs `git` (ls-files, status, log, grep, show), plus
+`stat` for the times of uncommitted files and `cat` to show one. It never
+writes, fetches or pushes.
 
 It stays out of sight until you point it at a repo. Create
 `~/.config/herdr-app/nightwire-exchange.json`:
@@ -65,7 +70,9 @@ It stays out of sight until you point it at a repo. Create
 ```
 
 `machine` is a name from `hc machine ls`; leave it out for this computer.
-`path` is absolute, or from that machine's home. Within 30 seconds an
+`path` is absolute, or from that machine's home. Point it at the checkout
+agents write into, even when the repo also has a remote: a remote only holds
+what has been pushed. Within 30 seconds an
 Exchange switch appears in the status bar and the More menu. The panel
 reads this layout:
 
