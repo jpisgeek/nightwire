@@ -36,6 +36,12 @@ The installer refuses to overwrite an existing layout and leaves your keybinding
 
 [RECIPE.md](RECIPE.md) describes the layout and how to rebuild it. [DEMO.md](DEMO.md) describes the mock animation and how it was generated.
 
+## Keeping agents on the rails
+
+This is how I'm trying to keep several agents on the rails without rewiring anyone's setup. The lead template opens with a five-step routine: check the exchange, claim the brief, commit each record when it's written, confirm nothing is left uncommitted, and wait for approval before anything ships. The Exchange panel shows where a step was skipped: uncommitted handoffs and verdicts are marked, and their count sits under the header.
+
+Nightwire doesn't edit your agents' own instruction files (`CLAUDE.md`, `AGENTS.md` and the like), keep a second log or sync copies between agents. The templates apply only to helpers you start with them, and the panel only reads. If you're solving the same problem another way, I'd like to hear about it.
+
 ## Feedback
 
 Trying it out? Tell me what works, what breaks and what you'd change. [Open an issue](https://github.com/jpisgeek/nightwire/issues/new/choose) with what you did, what happened, your Herdr version (`herdr-app --version`) and your OS. If you attach a screenshot, blur machine names and paths first: the fleet strip, status bar and Exchange panel show them.

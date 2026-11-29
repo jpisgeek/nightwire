@@ -122,7 +122,10 @@ sh extras/deploy-templates.sh my-studio   # another machine (macOS or Linux)
 ```
 
 Then `hc run --bg --name review --label role=reviewer reviewer "<task>"`
-starts a reviewer with its instructions. The fleet strip shows sub-agents
+starts a reviewer with its instructions. The lead template opens with a
+five-step routine that puts the record-keeping first; change it in
+`extras/templates/lead.md` to fit your exchange. Running the script again
+replaces the installed templates with the current ones. The fleet strip shows sub-agents
 under the session that started them, with their `role` label. The templates
 run Codex; to use another agent CLI, change each file's `command:` line.
 
