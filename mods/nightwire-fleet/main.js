@@ -10,10 +10,12 @@ const SUB_SHOWN = 2; // sub-agent chips per card before "+N"
 // Sub-agents (terminals an agent started with `hc run`) have no pane, so the
 // pane chips never show them. Collect every live descendant of this tab's
 // pane terminals, nearest first, using the `parent` herdr-core records.
-function subAgents(group, all) {
-  const seen = new Set(group.map(p => p.terminal).filter(Boolean));
+// A sub-agent that was given a pane (Keep in its peek) has its own tab card,
+// so it and its descendants are left out here; `paned` is every pane terminal.
+function subAgents(group, all, paned) {
+  let frontier = new Set(group.map(p => p.terminal).filter(Boolean));
+  const seen = new Set([...paned, ...frontier]);
   const out = [];
-  let frontier = seen;
   for (let depth = 0; depth < 4 && frontier.size; depth++) {
     const next = all.filter(x => x.state === "live" && frontier.has(x.parent) && !seen.has(x.address));
     next.forEach(x => seen.add(x.address));
@@ -69,6 +71,7 @@ export default class Fleet extends View {
     const allPanes = panes();
     const allTerminals = terminals();
     const names = new Map(allTerminals.map(item => [item.address, item.name]));
+    const paned = allPanes.map(p => p.terminal).filter(Boolean);
     const current = shared("nightwire.fleet.current") === true;
     const collapsed = shared("nightwire.fleet.collapsed") === true;
     const list = (current ? allSpaces.filter(s => s.active) : allSpaces).flatMap(space =>
@@ -120,7 +123,7 @@ export default class Fleet extends View {
               .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.foreground).child(name)))
             .child(div().text_size(9).text_color(t[p.status] ?? t.dim).child(status));
         })))
-        .child(this.subRow(t, tab, subAgents(group, allTerminals), names))))
+        .child(this.subRow(t, tab, subAgents(group, allTerminals, paned), names))))
       .when(list.length === 0, el => el.child(div().text_color(t.dim).child("No panes in this space"))));
   }
 }
