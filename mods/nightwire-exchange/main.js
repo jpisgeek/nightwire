@@ -2,12 +2,14 @@
 // work through. It shows open handoffs, the latest verdicts and recent
 // commits, on this computer or another Herdr machine. That part never writes:
 // approvals and other decisions stay commits you make yourself. The optional
-// Tasks section (below) is the one exception, and it writes only TASKS.md.
+// Tasks section (below) is the one exception: it pushes one commit to the
+// exchange's remote, and never changes the checkout itself.
 //
 // It reads the working tree, not just commits: files an agent wrote but has
 // not committed yet are listed too, marked "uncommitted", with their count in
 // the header. It also says whether the branch has an upstream and how far it
-// is ahead or behind, as of the last fetch. It never fetches or pushes.
+// is ahead or behind, as of the last fetch. Apart from Done and Drop, it
+// never fetches or pushes.
 //
 // Configure it in ~/.config/herdr-app/nightwire-exchange.json (not part of
 // the Nightwire package):
@@ -32,12 +34,14 @@
 // name one), Doing, Open and Parked; done and dropped rows are hidden. Click a
 // row for its first link (a URL opens in the browser; a path or commit shows
 // under the row), or for TASKS.md at that row when it has none.
-// Done and Drop ask for a second click within a few seconds, then: refuse if
-// TASKS.md has uncommitted changes; git pull --rebase; change that row's status
-// and updated date and nothing else; commit TASKS.md alone as
-// "tasks: <id> done|dropped"; git push to the branch's existing upstream. If
-// any step fails, it shows the error, undoes its commit and puts TASKS.md back.
-// If the pull fails midway through a rebase, it runs git rebase --abort first.
+// Done and Drop ask for a second click within a few seconds, then work on the
+// remote only: fetch the branch's upstream; take TASKS.md from its tip; change
+// that row's status and updated date and nothing else; commit it alone as
+// "tasks: <id> done|dropped" on that tip; push it only if the remote is still
+// there (--force-with-lease). The checkout's HEAD, index, files, any rebase
+// in progress and its branch are left alone; it picks the commit up on its
+// next pull. Until then the row shows "closed on remote; pull to update". If
+// a step fails, nothing has changed, and it shows the error.
 // Scan runs the exchange's read-only bin/tasks-scan --exchange <path> and lists
 // what it found, with any checks it skipped on one muted line.
 // Go investigate, after a second click, sends one `hc send <lead> "<id>:
@@ -49,8 +53,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, checking, exec, hc, home, layout, readTextFile, theme, window, writeTextFile } from "herdr";
-import { TASKS_FILE, closeTask, groups, investigateMessage, parseScan, parseTasks, target } from "./tasks.js";
+import { appHome, checking, exec, hc, home, layout, readTextFile, theme, window } from "herdr";
+import { CLOSED, TASKS_FILE, closeTask, groups, investigateMessage, parseScan, parseTasks, target } from "./tasks.js";
 
 const CONFIG = "nightwire-exchange.json";
 const POLL_MS = 30000; // how stale the view may get while shown
@@ -219,6 +223,7 @@ export default class Exchange extends View {
     this.armed = null; // { key, until }: the button waiting for its second click
     this.busy = null; // the key of the write or send in progress
     this.notice = null; // { text, error }: the last Done/Drop/send outcome
+    this.closedRemote = new Map(); // id -> status: closed on the remote, not yet pulled
     if (checking()) return;
     cx.spawn(async (cx) => this.load(cx));
     // Refresh when shown and stale: every POLL_MS while open, and within
@@ -292,6 +297,12 @@ export default class Exchange extends View {
       this.data = { ...handoffs, verdicts: found, commits: commits.slice(0, COMMITS_SHOWN), branch, changed };
       this.tasks = await tasksRead.then((text) => text == null ? { error: `No ${TASKS_FILE} in this exchange.` }
         : { text, rows: parseTasks(text) }).catch((e) => this.config.tasks ? { error: String(e?.message ?? e).split("\n")[0] } : null);
+      // A row closed on the remote stays marked until this checkout's own
+      // TASKS.md shows it closed (or gone), that is, until a pull.
+      if (this.tasks?.rows) {
+        const open = new Set(this.tasks.rows.filter((r) => !CLOSED.includes(r.status)).map((r) => r.id));
+        for (const id of this.closedRemote.keys()) if (!open.has(id)) this.closedRemote.delete(id);
+      }
       this.error = null;
       this.at = Date.now() / 1000;
     } catch (err) {
@@ -331,19 +342,6 @@ export default class Exchange extends View {
     return res.code === 0 ? String(res.stdout) : null;
   }
 
-  // Replace TASKS.md. Here, only if it still holds `expected`; on another
-  // machine, through a temporary file and a rename.
-  async writeTasks(text, expected) {
-    const { machine, dir } = this.config;
-    const file = `${dir}/${TASKS_FILE}`;
-    if (!machine) return writeTextFile(file, text, expected);
-    // Refuse, as writeTextFile does here, if the file no longer holds `expected`.
-    const script = 'printf "%s" "$3" | cmp -s - "$2" || { echo "TASKS.md changed while it was being edited" >&2; exit 1; }; '
-      + 'printf "%s" "$1" > "$2.nightwire-tmp" && mv "$2.nightwire-tmp" "$2"';
-    const res = await exec("sh", ["-c", script, "sh", text, file, expected ?? ""], { on: machine, timeout: 15000 });
-    if (res.code !== 0) throw new Error(String(res.stderr || "Could not write TASKS.md").trim().split("\n")[0]);
-  }
-
   // Two-click confirm: the first click arms the button for CONFIRM_MS, a
   // second click in that time runs it.
   confirm(key, cx, action) {
@@ -368,23 +366,16 @@ export default class Exchange extends View {
     cx.spawn(async (cx) => {
       const { machine } = this.config;
       const io = {
-        git: (args, opts) => this.git(args, opts), read: () => this.readTasks(), write: (text, expected) => this.writeTasks(text, expected),
+        git: (args, opts) => this.git(args, opts),
         remove: async (path) => {
           const res = await exec("rm", ["-f", "--", path], { on: machine, timeout: 15000 });
           if (res.code !== 0) throw new Error(`rm ${path} failed`);
         },
-        // test -e: 0 exists, 1 does not; anything else (an error, a timeout)
-        // rejects, so the rebase check refuses instead of guessing.
-        exists: async (path) => {
-          const res = await exec("test", ["-e", path], { on: machine, timeout: 15000 });
-          if (res.code === 0) return true;
-          if (res.code === 1) return false;
-          throw new Error(`test -e ${path} failed${res.stderr ? `: ${String(res.stderr).trim()}` : ""}`);
-        },
       };
       try {
         const commit = await closeTask(io, row.id, status);
-        this.notice = { text: `${row.id} ${status} · ${commit.slice(0, 7)} pushed` };
+        this.closedRemote.set(row.id, status);
+        this.notice = { text: `${row.id} ${status} · ${commit.slice(0, 7)} pushed; pull to update this checkout` };
       } catch (err) {
         this.notice = { text: `${row.id} not changed: ${String(err?.message ?? err).split("\n")[0]}`, error: true };
       } finally {
@@ -491,7 +482,8 @@ export default class Exchange extends View {
     const key = `task:${row.id}`;
     const expanded = this.open?.path === key;
     const id = `exchange-task-${i}`;
-    const sub = [row.id, row.owner, row.updated].filter(Boolean).join(" · ");
+    const closed = this.closedRemote.get(row.id);
+    const sub = [row.id, row.owner, row.updated, closed && `${closed} on remote; pull to update`].filter(Boolean).join(" · ");
     return v_flex().id(id).flex_none()
       .child(h_flex().px(6).py(4).gap(6).items_center().rounded(6).bg(expanded ? t.selected : "#00000000")
         .child(v_flex().id(`${id}-open`).flex_1().min_w(0).gap(1).cursor_pointer()
@@ -499,10 +491,11 @@ export default class Exchange extends View {
           .on_click((_e, cx) => this.openTask(row, cx))
           .child(div().truncate().text_size(11.5).text_color(t.foreground).child(row.title || row.id))
           .child(div().truncate().text_size(10).text_color(t.dim).child(sub)))
-        .child(this.button(t, `task-done-${row.id}`, "Done", "Confirm done",
-          (cx) => this.confirm(`task-done-${row.id}`, cx, () => this.closeRow(row, "done", cx)), t.ansi2 ?? t.done))
-        .child(this.button(t, `task-dropped-${row.id}`, "Drop", "Confirm drop",
-          (cx) => this.confirm(`task-dropped-${row.id}`, cx, () => this.closeRow(row, "dropped", cx)))))
+        .when(!closed, (el) => el
+          .child(this.button(t, `task-done-${row.id}`, "Done", "Confirm done",
+            (cx) => this.confirm(`task-done-${row.id}`, cx, () => this.closeRow(row, "done", cx)), t.ansi2 ?? t.done))
+          .child(this.button(t, `task-dropped-${row.id}`, "Drop", "Confirm drop",
+            (cx) => this.confirm(`task-dropped-${row.id}`, cx, () => this.closeRow(row, "dropped", cx))))))
       .when(expanded, (el) => el.child(div().id(`${id}-text`).mx(6).mb(4).p(8).max_h(320).overflow_y_scrollbar()
         .rounded(6).bg(t.surface).border_1().border_color(t.border)
         .font_family("Geist Mono").text_size(10.5).text_color(t.muted).whitespace_normal()

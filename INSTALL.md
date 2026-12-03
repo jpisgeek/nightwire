@@ -134,15 +134,21 @@ dropped rows are hidden. Clicking a row opens its first link: a URL in your
 browser, a path or commit under the row. A row with no link shows
 `TASKS.md` from that row on.
 
-**Done** and **Drop** each need a second click within four seconds. Then the
-panel refuses if `TASKS.md` has uncommitted changes, runs `git pull --rebase`
-(which itself refuses while other tracked files have unstaged edits; if it
-stops in a conflict, the panel runs `git rebase --abort`), changes
-that row's status and updated date and nothing else, commits `TASKS.md`
-alone as `tasks: <id> done` or `tasks: <id> dropped`, and runs `git push` to
-the branch's existing upstream. If any step fails it shows the error, undoes
-its commit and puts `TASKS.md` back as it was. These are the only writes the
-panel makes.
+**Done** and **Drop** each need a second click within four seconds. Closing
+a task pushes one commit to the exchange's remote, and your checkout picks it
+up on its next pull. The panel fetches the branch's upstream, takes
+`TASKS.md` from the fetched tip (not from your working file), changes that
+row's status and updated date and nothing else, and makes the commit
+`tasks: <id> done` or `tasks: <id> dropped` on that tip with Git's plumbing,
+using your Git identity. It pushes that commit with
+`--force-with-lease`, so if anyone pushed in the meantime the remote refuses
+and the panel says `TASKS.md changed on the remote; refresh and try again`.
+Your checkout's HEAD, index, files, branch and any rebase in progress are
+left as they are; until you pull, the row shows "closed on remote; pull to
+update". It refuses while HEAD is not on a branch (during a rebase, for
+example), when the branch has no remote upstream, or when the row is not in
+the remote's `TASKS.md`; in each case nothing changes. The push, and the
+fetch before it, are the only writes the panel makes.
 
 **Scan** runs the exchange's own `bin/tasks-scan --exchange <path>`, a read-only check that
 prints JSON findings (`{"findings": [{"kind", "id", "owner", "reason",
