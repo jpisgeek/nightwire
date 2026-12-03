@@ -37,7 +37,9 @@
 // and updated date and nothing else; commit TASKS.md alone as
 // "tasks: <id> done|dropped"; git push to the branch's existing upstream. If
 // any step fails, it shows the error, undoes its commit and puts TASKS.md back.
-// Scan runs the exchange's read-only bin/tasks-scan and lists what it found.
+// If the pull fails midway through a rebase, it runs git rebase --abort first.
+// Scan runs the exchange's read-only bin/tasks-scan --exchange <path> and lists
+// what it found, with any checks it skipped on one muted line.
 // Go investigate, after a second click, sends one `hc send <lead> "<id>:
 // <reason>"` to "lead"; without "lead" that button is not shown. It starts
 // no agents. The row logic lives in tasks.js, tested by extras/test-tasks.mjs.
@@ -329,8 +331,10 @@ export default class Exchange extends View {
     const { machine, dir } = this.config;
     const file = `${dir}/${TASKS_FILE}`;
     if (!machine) return writeTextFile(file, text, expected);
-    const res = await exec("sh", ["-c", 'printf "%s" "$1" > "$2.nightwire-tmp" && mv "$2.nightwire-tmp" "$2"', "sh", text, file],
-      { on: machine, timeout: 15000 });
+    // Refuse, as writeTextFile does here, if the file no longer holds `expected`.
+    const script = 'printf "%s" "$3" | cmp -s - "$2" || { echo "TASKS.md changed while it was being edited" >&2; exit 1; }; '
+      + 'printf "%s" "$1" > "$2.nightwire-tmp" && mv "$2.nightwire-tmp" "$2"';
+    const res = await exec("sh", ["-c", script, "sh", text, file, expected ?? ""], { on: machine, timeout: 15000 });
     if (res.code !== 0) throw new Error(String(res.stderr || "Could not write TASKS.md").trim().split("\n")[0]);
   }
 
@@ -356,7 +360,11 @@ export default class Exchange extends View {
     this.notice = null;
     cx.notify();
     cx.spawn(async (cx) => {
-      const io = { git: (args) => this.git(args), read: () => this.readTasks(), write: (text, expected) => this.writeTasks(text, expected) };
+      const { machine } = this.config;
+      const io = {
+        git: (args) => this.git(args), read: () => this.readTasks(), write: (text, expected) => this.writeTasks(text, expected),
+        exists: async (path) => (await exec("test", ["-e", path], { on: machine, timeout: 15000 })).code === 0,
+      };
       try {
         const commit = await closeTask(io, row.id, status);
         this.notice = { text: `${row.id} ${status} · ${commit.slice(0, 7)} pushed` };
@@ -377,7 +385,7 @@ export default class Exchange extends View {
     cx.spawn(async (cx) => {
       const { machine, dir } = this.config;
       try {
-        const res = await exec(`${dir}/bin/tasks-scan`, [], { on: machine, timeout: 60000 });
+        const res = await exec(`${dir}/bin/tasks-scan`, ["--exchange", dir], { on: machine, timeout: 60000 });
         try {
           this.scan = parseScan(String(res.stdout));
         } catch (err) {
@@ -518,6 +526,8 @@ export default class Exchange extends View {
       el = el.child(h_flex().mt(6).mb(1).px(6).gap(6)
         .child(div().text_size(10).font_semibold().text_color(t.dim).child("SCAN"))
         .child(div().text_size(10).text_color(t.dim).child(s.findings.length ? String(s.findings.length) : "nothing abandoned")));
+      if (s.skipped.length) el = el.child(div().id("exchange-scan-skipped").px(6).truncate().text_size(10).text_color(t.dim)
+        .tooltip(s.skipped.join("\n")).child(`Skipped: ${s.skipped.join("; ")}`));
       el = el.children(s.findings.map((f, n) => h_flex().id(`exchange-finding-${n}`).px(6).py(3).gap(6).items_center()
         .tooltip([f.kind, f.owner, f.path].filter(Boolean).join(" · "))
         .child(v_flex().flex_1().min_w(0).gap(1)

@@ -107,13 +107,19 @@ export function setStatus(text, id, status, date) {
   return lines.join("\n");
 }
 
-const first = (res, what) => String(res.stderr || res.stdout || `${what} failed`).trim().split("\n")[0];
+// The line of a failed Git command worth showing: the first that starts with
+// error:, fatal: or CONFLICT (stderr, then stdout), else the last non-empty one.
+export function gitError(res, what) {
+  const lines = `${res.stderr ?? ""}\n${res.stdout ?? ""}`.split("\n").map((l) => l.trim()).filter(Boolean);
+  return lines.find((l) => /^(error:|fatal:|CONFLICT)/.test(l)) ?? lines.filter((l) => l).at(-1) ?? `${what} failed`;
+}
 
 // Done or Drop, end to end. `io` does the work: git(args) resolves to
 // { code, stdout, stderr } in the exchange checkout; read() resolves to
-// TASKS.md's text; write(text, expected) replaces it.
+// TASKS.md's text; write(text, expected) replaces it; exists(path) resolves
+// to whether that path exists.
 // 1. refuse if TASKS.md has uncommitted changes;
-// 2. git pull --rebase;
+// 2. git pull --rebase; if it fails, abort a rebase it left in progress;
 // 3. change that one row; commit only TASKS.md as "tasks: <id> <status>";
 // 4. git push to the branch's existing upstream.
 // On any failure TASKS.md is put back as it was and the commit undone, and
@@ -121,12 +127,19 @@ const first = (res, what) => String(res.stderr || res.stdout || `${what} failed`
 export async function closeTask(io, id, status, date = today()) {
   const git = async (args, what) => {
     const res = await io.git(args).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
-    if (res.code !== 0) throw new Error(`${what}: ${first(res, what)}`);
+    if (res.code !== 0) throw new Error(`${what}: ${gitError(res, what)}`);
     return String(res.stdout ?? "");
   };
   const dirty = await git(["status", "--porcelain", "--", TASKS_FILE], "git status");
   if (dirty.trim()) throw new Error(`${TASKS_FILE} has uncommitted changes; commit or discard them first`);
-  await git(["pull", "--rebase"], "git pull --rebase");
+  try {
+    await git(["pull", "--rebase"], "git pull --rebase");
+  } catch (err) {
+    // A conflicting rebase stops midway, with conflict markers in the files and
+    // HEAD detached. Abort it, so HEAD and TASKS.md are as they were.
+    if (await rebasing(io)) await io.git(["rebase", "--abort"]).catch(() => null);
+    throw err;
+  }
 
   const before = await io.read();
   if (before == null) throw new Error(`No ${TASKS_FILE} in the exchange`);
@@ -151,8 +164,18 @@ export async function closeTask(io, id, status, date = today()) {
   }
 }
 
-// `bin/tasks-scan` output: { generated, findings: [{ kind, id, owner, reason, path }] }
-// or { error }.
+// Whether a rebase is in progress in the checkout (rebase-merge or rebase-apply).
+export async function rebasing(io) {
+  for (const name of ["rebase-merge", "rebase-apply"]) {
+    const res = await io.git(["rev-parse", "--path-format=absolute", "--git-path", name]).catch(() => null);
+    const path = String(res?.stdout ?? "").trim();
+    if (res?.code === 0 && path && (await Promise.resolve(io.exists(path)).catch(() => false))) return true;
+  }
+  return false;
+}
+
+// `bin/tasks-scan` output: { generated, findings: [{ kind, id, owner, reason, path }],
+// skipped: ["<check>: <why>"] } or { error }.
 export function parseScan(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { throw new Error("tasks-scan did not print JSON"); }
@@ -160,6 +183,7 @@ export function parseScan(text) {
   if (!Array.isArray(raw?.findings)) throw new Error("tasks-scan printed no findings list");
   return {
     generated: raw.generated ?? null,
+    skipped: Array.isArray(raw.skipped) ? raw.skipped.map((x) => String(x)).filter(Boolean) : [],
     findings: raw.findings.map((f) => ({
       kind: String(f?.kind ?? ""), id: f?.id ?? null, owner: f?.owner ?? null,
       reason: String(f?.reason ?? ""), path: f?.path ?? null,

@@ -136,16 +136,18 @@ browser, a path or commit under the row. A row with no link shows
 
 **Done** and **Drop** each need a second click within four seconds. Then the
 panel refuses if `TASKS.md` has uncommitted changes, runs `git pull --rebase`
-(which itself refuses while other tracked files have unstaged edits), changes
+(which itself refuses while other tracked files have unstaged edits; if it
+stops in a conflict, the panel runs `git rebase --abort`), changes
 that row's status and updated date and nothing else, commits `TASKS.md`
 alone as `tasks: <id> done` or `tasks: <id> dropped`, and runs `git push` to
 the branch's existing upstream. If any step fails it shows the error, undoes
 its commit and puts `TASKS.md` back as it was. These are the only writes the
 panel makes.
 
-**Scan** runs the exchange's own `bin/tasks-scan`, a read-only check that
+**Scan** runs the exchange's own `bin/tasks-scan --exchange <path>`, a read-only check that
 prints JSON findings (`{"findings": [{"kind", "id", "owner", "reason",
-"path"}]}`), and lists them. **Go investigate** on a finding, after a second
+"path"}], "skipped": [...]}`), and lists them, with any checks it skipped on
+one line. **Go investigate** on a finding, after a second
 click, sends one `hc send <lead> "<id>: <reason>"` to the `lead` address;
 without `lead` the button isn't shown. It starts no agents.
 

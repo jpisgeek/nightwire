@@ -3,7 +3,7 @@
 // a temporary folder, including the failure paths.
 // Usage: node extras/test-tasks.mjs
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -77,6 +77,11 @@ await throws(() => T.setStatus(SAMPLE, "t-1", "open", "2026-02-02"), /Not a clos
 const scan = T.parseScan(JSON.stringify({ generated: "2026-01-01T00:00:00Z", findings: [{ kind: "stale-row", id: "t-1", owner: "agent-a", reason: "Not updated in 4 days.", path: null }] }));
 check(scan.findings.length === 1 && T.investigateMessage(scan.findings[0]) === "t-1: Not updated in 4 days.", "parses scan findings and the investigate message");
 check(T.investigateMessage({ kind: "lease-without-row", id: null, path: "x.lease.json", reason: "No row." }) === "x.lease.json: No row.", "a finding without a row names its path");
+check(scan.skipped.length === 0, "no skipped list: none skipped");
+check(T.parseScan('{"findings":[],"skipped":["owner-gone: hc ls failed"]}').skipped.join() === "owner-gone: hc ls failed", "reads skipped checks");
+check(T.gitError({ stderr: "From x\n * branch main\nerror: could not apply abc\nhint: x", stdout: "CONFLICT (content): y" }, "p") === "error: could not apply abc", "shows the first error: line");
+check(T.gitError({ stderr: "From x\n", stdout: "Auto-merging TASKS.md\nCONFLICT (content): Merge conflict in TASKS.md\n" }, "p") === "CONFLICT (content): Merge conflict in TASKS.md", "or a CONFLICT line");
+check(T.gitError({ stderr: "first\nlast line\n\n", stdout: "" }, "p") === "last line", "else the last non-empty line");
 await throws(() => T.parseScan('{"error":"no TASKS.md"}'), /no TASKS.md/, "a scan error is shown");
 await throws(() => T.parseScan("not json"), /did not print JSON/, "scan output that is not JSON");
 
@@ -101,6 +106,7 @@ const io = (dir) => ({
     if (readFileSync(join(dir, "TASKS.md"), "utf8") !== expected) throw new Error("stale");
     writeFileSync(join(dir, "TASKS.md"), text);
   },
+  exists: async (path) => existsSync(path),
 });
 
 { // success: one commit, pushed, only that row changed
@@ -147,6 +153,24 @@ const io = (dir) => ({
   writeFileSync(join(dir, "other.md"), "edited by an agent\n");
   await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /git pull --rebase/, "refuses when other tracked files have unstaged edits");
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE && readFileSync(join(dir, "other.md"), "utf8") === "edited by an agent\n", "both files are left as they were");
+}
+{ // pull --rebase conflicts: rebase aborted, HEAD and TASKS.md as before the click
+  const dir = repo("conflict");
+  const other = join(TMP, "conflict-other");
+  execFileSync("git", ["clone", "-q", `${dir}.git`, other], { stdio: "ignore" });
+  sh(other, "config", "user.name", "Test"); sh(other, "config", "user.email", "test@example.invalid");
+  writeFileSync(join(other, "TASKS.md"), SAMPLE.replace("| doing   | t-2 | agent-b | 2026-01-02 | Second |", "| parked | t-2 | agent-b | 2026-01-08 | Second |"));
+  sh(other, "commit", "-q", "-am", "tasks: t-2 parked"); sh(other, "push", "-q");
+  const local = SAMPLE.replace("| doing   | t-2 | agent-b | 2026-01-02 | Second |", "| doing   | t-2 | agent-b | 2026-01-07 | Second, renamed |");
+  writeFileSync(join(dir, "TASKS.md"), local);
+  sh(dir, "commit", "-q", "-am", "tasks: t-2 renamed (not pushed)");
+  const head = sh(dir, "rev-parse", "HEAD").trim();
+  await throws(() => T.closeTask(io(dir), "t-1", "done", "2026-02-02"), /git pull --rebase: (error:|fatal:|CONFLICT)/, "a conflicting pull shows its error line");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === local, "after a conflicting pull TASKS.md is byte-identical");
+  check(sh(dir, "rev-parse", "HEAD").trim() === head && sh(dir, "symbolic-ref", "--short", "HEAD").trim() === "main", "after a conflicting pull HEAD is unchanged, on its branch");
+  const gitDir = join(dir, ".git");
+  check(!existsSync(join(gitDir, "rebase-merge")) && !existsSync(join(gitDir, "rebase-apply")), "no rebase is left in progress");
+  check(sh(dir, "status", "--porcelain").trim() === "", "the checkout is clean, so the next click is not refused");
 }
 { // pull fails (remote gone): nothing written
   const dir = repo("pullfail");
