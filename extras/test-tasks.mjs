@@ -174,9 +174,30 @@ const io = (dir) => ({
     }
     return base.git(args);
   } };
-  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push.*left in place \(HEAD has moved past it\)/, "when HEAD moved past the task commit, the error says it was left in place");
+  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push.*left in place \(HEAD is no longer that commit\)/, "when HEAD is no longer the task commit, the error says it was left in place");
   check(sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "log", "-1", "--format=%s", "HEAD^").trim() === "tasks: t-2 done", "both commits stay in history");
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === T.setStatus(SAMPLE, "t-2", "done", "2026-02-02") && sh(dir, "status", "--porcelain").trim() === "", "TASKS.md is not reverted under the newer commit; the checkout is clean");
+}
+{ // HEAD changes just before the swap (after any check could pass): update-ref refuses, history and TASKS.md left alone
+  const dir = repo("swap");
+  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
+  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
+  const base = io(dir);
+  let theirs = null, swapped = false;
+  const racing = { ...base, git: async (args) => {
+    if (args[0] === "update-ref" && !theirs) {
+      writeFileSync(join(dir, "other.md"), "committed just before the swap\n");
+      sh(dir, "commit", "-q", "-m", "another agent's commit", "--", "other.md");
+      theirs = sh(dir, "rev-parse", "HEAD").trim();
+    }
+    const res = await base.git(args);
+    if (args[0] === "update-ref") swapped = res.code === 0;
+    return res;
+  } };
+  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push.*left in place \(HEAD is no longer that commit\)/, "when HEAD changes just before the swap, update-ref refuses and the error says so");
+  check(theirs && !swapped, "the compare-and-swap ran and refused");
+  check(sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "log", "-1", "--format=%s", "HEAD^").trim() === "tasks: t-2 done", "both commits stay in history");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === T.setStatus(SAMPLE, "t-2", "done", "2026-02-02") && sh(dir, "status", "--porcelain").trim() === "", "TASKS.md is left alone; the checkout is clean");
 }
 { // uncommitted changes to TASKS.md: refused, nothing touched
   const dir = repo("dirty");

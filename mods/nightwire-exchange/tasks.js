@@ -123,12 +123,12 @@ export function gitError(res, what) {
 // 2. git pull --rebase; if it fails, abort the rebase that pull started;
 // 3. change that one row; commit only TASKS.md as "tasks: <id> <status>";
 // 4. git push to the branch's existing upstream.
-// On any failure the commit is undone (reset to its own parent, and only
-// while it is still HEAD, so commits made by others in between stay) and
-// TASKS.md put back, if it still holds what this wrote (a write refused as
-// stale leaves the other agent's edit alone), and the error is thrown. If
-// HEAD has moved past the commit, history and TASKS.md are left alone and the
-// error says so. Resolves to the new commit's id.
+// On any failure the commit is undone (HEAD moved back to its own parent in
+// one compare-and-swap, only if HEAD is still that commit, so commits made by
+// others in between stay) and TASKS.md put back, if it still holds what this
+// wrote (a write refused as stale leaves the other agent's edit alone), and
+// the error is thrown. If HEAD is no longer that commit, history and TASKS.md
+// are left alone and the error says so. Resolves to the new commit's id.
 export async function closeTask(io, id, status, date = today()) {
   const git = async (args, what) => {
     const res = await io.git(args).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
@@ -173,23 +173,23 @@ export async function closeTask(io, id, status, date = today()) {
     // read), this wrote nothing, and the file holds that agent's edit: leave it.
     if (!wrote) throw err;
     if (commit) {
-      // Reset to the commit's own parent, not to HEAD as it was before: another
-      // agent may have committed in between, and that commit stays. Only while
-      // our commit is still HEAD; if anything moved past it, or this can't
-      // tell, leave the history and TASKS.md alone and say so.
+      // Move HEAD back to the commit's own parent, not to HEAD as it was
+      // before: another agent may have committed in between, and that commit
+      // stays. update-ref with the old value is a compare-and-swap: it moves
+      // HEAD (its branch) only if HEAD is still our commit, and leaves the index
+      // and files alone, as reset --soft would. If it refuses, or the parent
+      // can't be found, leave the history and TASKS.md alone and say so.
       const out = async (args) => {
         const res = await io.git(args).catch(() => null);
         return res?.code === 0 ? String(res.stdout ?? "").trim() : null;
       };
       const short = commit.slice(0, 7);
-      const head = await out(["rev-parse", "--verify", "HEAD"]);
+      const leftInPlace = (why) => new Error(`${err?.message ?? err}; the commit ${short} was left in place (${why})`, { cause: err });
       const parent = await out(["rev-parse", "--verify", `${commit}^`]);
-      if (head !== commit || !parent) {
-        const why = head && head !== commit ? `HEAD has moved past it` : `could not confirm it is still HEAD`;
-        throw new Error(`${err?.message ?? err}; the commit ${short} was left in place (${why})`, { cause: err });
-      }
-      if ((await out(["reset", "--soft", parent])) == null) {
-        throw new Error(`${err?.message ?? err}; could not undo the commit ${short}`, { cause: err });
+      if (!parent) throw leftInPlace("could not find its parent");
+      if ((await out(["update-ref", "-m", `tasks: undo ${id} ${status}`, "HEAD", parent, commit])) == null) {
+        const head = await out(["rev-parse", "--verify", "HEAD"]);
+        throw leftInPlace(head === commit ? "could not move HEAD back to its parent" : "HEAD is no longer that commit");
       }
     }
     await io.git(["reset", "-q", "--", TASKS_FILE]).catch(() => null);
