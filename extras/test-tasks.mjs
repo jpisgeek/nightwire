@@ -140,6 +140,44 @@ const io = (dir) => ({
   check(sh(dir, "status", "--porcelain", "--", "TASKS.md").trim() === "", "after a failed push TASKS.md is clean in Git");
   check(readFileSync(join(dir, "new.md"), "utf8") === "an agent's uncommitted work\n", "other files are left alone");
 }
+{ // another agent commits between the read and the task commit, then the push fails: only the task commit is undone
+  const dir = repo("between");
+  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
+  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
+  const start = sh(dir, "rev-parse", "HEAD").trim();
+  const base = io(dir);
+  let theirs = null;
+  const racing = { ...base, write: async (text, expected) => {
+    if (!theirs) {
+      writeFileSync(join(dir, "other.md"), "committed by another agent\n");
+      sh(dir, "commit", "-q", "-m", "another agent's commit", "--", "other.md");
+      theirs = sh(dir, "rev-parse", "HEAD").trim();
+    }
+    return base.write(text, expected);
+  } };
+  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push/, "a failed push after another agent's commit is reported");
+  check(sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "rev-parse", "HEAD^").trim() === start, "the other agent's commit is still on the branch, and only the task commit is gone");
+  check(sh(dir, "show", "HEAD:other.md") === "committed by another agent\n" && sh(dir, "status", "--porcelain").trim() === "", "its file is committed, not just staged, and the checkout is clean");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE, "TASKS.md is as it was");
+}
+{ // another agent commits on top of the task commit, then the push fails: history and TASKS.md left alone, error says so
+  const dir = repo("ontop");
+  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
+  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
+  const base = io(dir);
+  let theirs = null;
+  const racing = { ...base, git: async (args) => {
+    if (args[0] === "push" && !theirs) {
+      writeFileSync(join(dir, "other.md"), "committed on top by another agent\n");
+      sh(dir, "commit", "-q", "-m", "another agent's commit", "--", "other.md");
+      theirs = sh(dir, "rev-parse", "HEAD").trim();
+    }
+    return base.git(args);
+  } };
+  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push.*left in place \(HEAD has moved past it\)/, "when HEAD moved past the task commit, the error says it was left in place");
+  check(sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "log", "-1", "--format=%s", "HEAD^").trim() === "tasks: t-2 done", "both commits stay in history");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === T.setStatus(SAMPLE, "t-2", "done", "2026-02-02") && sh(dir, "status", "--porcelain").trim() === "", "TASKS.md is not reverted under the newer commit; the checkout is clean");
+}
 { // uncommitted changes to TASKS.md: refused, nothing touched
   const dir = repo("dirty");
   const local = SAMPLE + "| open | t-7 | agent-c | 2026-01-07 | Local | |\n";

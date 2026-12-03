@@ -123,9 +123,12 @@ export function gitError(res, what) {
 // 2. git pull --rebase; if it fails, abort the rebase that pull started;
 // 3. change that one row; commit only TASKS.md as "tasks: <id> <status>";
 // 4. git push to the branch's existing upstream.
-// On any failure the commit is undone and TASKS.md put back, if it still
-// holds what this wrote (a write refused as stale leaves the other agent's
-// edit alone), and the error is thrown. Resolves to the new commit's id.
+// On any failure the commit is undone (reset to its own parent, and only
+// while it is still HEAD, so commits made by others in between stay) and
+// TASKS.md put back, if it still holds what this wrote (a write refused as
+// stale leaves the other agent's edit alone), and the error is thrown. If
+// HEAD has moved past the commit, history and TASKS.md are left alone and the
+// error says so. Resolves to the new commit's id.
 export async function closeTask(io, id, status, date = today()) {
   const git = async (args, what) => {
     const res = await io.git(args).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
@@ -154,7 +157,6 @@ export async function closeTask(io, id, status, date = today()) {
   const before = await io.read();
   if (before == null) throw new Error(`No ${TASKS_FILE} in the exchange`);
   const after = setStatus(before, id, status, date); // throws before anything is written
-  const base = (await git(["rev-parse", "HEAD"], "git rev-parse")).trim();
   let commit = null;
   let wrote = false;
   try {
@@ -166,12 +168,30 @@ export async function closeTask(io, id, status, date = today()) {
     await git(["push"], "git push");
     return commit;
   } catch (err) {
-    // Undo only what this did: the commit, if it is still on top, and TASKS.md.
+    // Undo only what this did: its own commit, and TASKS.md.
     // If the write itself was refused (another agent changed TASKS.md since the
     // read), this wrote nothing, and the file holds that agent's edit: leave it.
     if (!wrote) throw err;
-    const head = commit && (await io.git(["rev-parse", "HEAD"]).catch(() => null));
-    if (commit && String(head?.stdout ?? "").trim() === commit) await io.git(["reset", "--soft", base]).catch(() => null);
+    if (commit) {
+      // Reset to the commit's own parent, not to HEAD as it was before: another
+      // agent may have committed in between, and that commit stays. Only while
+      // our commit is still HEAD; if anything moved past it, or this can't
+      // tell, leave the history and TASKS.md alone and say so.
+      const out = async (args) => {
+        const res = await io.git(args).catch(() => null);
+        return res?.code === 0 ? String(res.stdout ?? "").trim() : null;
+      };
+      const short = commit.slice(0, 7);
+      const head = await out(["rev-parse", "--verify", "HEAD"]);
+      const parent = await out(["rev-parse", "--verify", `${commit}^`]);
+      if (head !== commit || !parent) {
+        const why = head && head !== commit ? `HEAD has moved past it` : `could not confirm it is still HEAD`;
+        throw new Error(`${err?.message ?? err}; the commit ${short} was left in place (${why})`, { cause: err });
+      }
+      if ((await out(["reset", "--soft", parent])) == null) {
+        throw new Error(`${err?.message ?? err}; could not undo the commit ${short}`, { cause: err });
+      }
+    }
     await io.git(["reset", "-q", "--", TASKS_FILE]).catch(() => null);
     // Put the file back only if it still holds what this wrote.
     const now = await Promise.resolve(io.read()).catch(() => null);
