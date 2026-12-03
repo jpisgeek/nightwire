@@ -117,9 +117,9 @@ export function gitError(res, what) {
 // Done or Drop, end to end. `io` does the work: git(args) resolves to
 // { code, stdout, stderr } in the exchange checkout; read() resolves to
 // TASKS.md's text; write(text, expected) replaces it; exists(path) resolves
-// to whether that path exists.
+// to whether that path exists, and rejects if it cannot tell.
 // 1. refuse if TASKS.md has uncommitted changes, or if a rebase is already
-//    in progress (that rebase, and any conflict work in it, is left alone);
+//    in progress or the check for one fails (any rebase is left alone);
 // 2. git pull --rebase; if it fails, abort the rebase that pull started;
 // 3. change that one row; commit only TASKS.md as "tasks: <id> <status>";
 // 4. git push to the branch's existing upstream.
@@ -135,15 +135,19 @@ export async function closeTask(io, id, status, date = today()) {
   const dirty = await git(["status", "--porcelain", "--", TASKS_FILE], "git status");
   if (dirty.trim()) throw new Error(`${TASKS_FILE} has uncommitted changes; commit or discard them first`);
   // A rebase someone else started, perhaps with conflicts half resolved, is
-  // theirs to finish or abort: refuse, and leave it exactly as it is.
-  if (await rebasing(io)) throw new Error("A rebase is in progress in the exchange checkout; finish or abort it first");
+  // theirs to finish or abort: refuse, and leave it exactly as it is. If the
+  // check itself fails, rebasing() throws, so nothing is pulled either.
+  const rebaseBefore = await rebasing(io);
+  if (rebaseBefore !== false) throw new Error("A rebase is in progress in the exchange checkout; finish or abort it first");
   try {
     await git(["pull", "--rebase"], "git pull --rebase");
   } catch (err) {
     // A conflicting rebase stops midway, with conflict markers in the files and
-    // HEAD detached. No rebase was in progress before the pull, so this one is
-    // ours: abort it, so HEAD and TASKS.md are as they were.
-    if (await rebasing(io)) await io.git(["rebase", "--abort"]).catch(() => null);
+    // HEAD detached. Abort it only if it is surely ours: the check before the
+    // pull found no rebase, and one is there now. If either check is unsure,
+    // leave the checkout as it is.
+    const rebaseAfter = await rebasing(io).catch(() => null);
+    if (rebaseBefore === false && rebaseAfter === true) await io.git(["rebase", "--abort"]).catch(() => null);
     throw err;
   }
 
@@ -176,12 +180,23 @@ export async function closeTask(io, id, status, date = today()) {
   }
 }
 
-// Whether a rebase is in progress in the checkout (rebase-merge or rebase-apply).
+// Whether a rebase is in progress in the checkout (rebase-merge, or
+// rebase-apply, which git am also uses): true or false. Fails closed: if
+// either check errors, or exists() answers anything but true or false, it
+// throws rather than guess.
 export async function rebasing(io) {
+  const unsure = (why) => new Error(`Could not check for a rebase in progress (${why}); nothing changed`);
   for (const name of ["rebase-merge", "rebase-apply"]) {
-    const res = await io.git(["rev-parse", "--path-format=absolute", "--git-path", name]).catch(() => null);
+    const res = await Promise.resolve()
+      .then(() => io.git(["rev-parse", "--path-format=absolute", "--git-path", name]))
+      .catch((e) => { throw unsure(String(e?.message ?? e)); });
     const path = String(res?.stdout ?? "").trim();
-    if (res?.code === 0 && path && (await Promise.resolve(io.exists(path)).catch(() => false))) return true;
+    if (res?.code !== 0 || !path) throw unsure(res ? gitError(res, "git rev-parse") : "git rev-parse gave no answer");
+    const found = await Promise.resolve()
+      .then(() => io.exists(path))
+      .catch((e) => { throw unsure(String(e?.message ?? e)); });
+    if (found === true) return true;
+    if (found !== false) throw unsure(`no clear answer for ${name}`);
   }
   return false;
 }

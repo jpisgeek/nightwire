@@ -363,7 +363,14 @@ export default class Exchange extends View {
       const { machine } = this.config;
       const io = {
         git: (args) => this.git(args), read: () => this.readTasks(), write: (text, expected) => this.writeTasks(text, expected),
-        exists: async (path) => (await exec("test", ["-e", path], { on: machine, timeout: 15000 })).code === 0,
+        // test -e: 0 exists, 1 does not; anything else (an error, a timeout)
+        // rejects, so the rebase check refuses instead of guessing.
+        exists: async (path) => {
+          const res = await exec("test", ["-e", path], { on: machine, timeout: 15000 });
+          if (res.code === 0) return true;
+          if (res.code === 1) return false;
+          throw new Error(`test -e ${path} failed${res.stderr ? `: ${String(res.stderr).trim()}` : ""}`);
+        },
       };
       try {
         const commit = await closeTask(io, row.id, status);

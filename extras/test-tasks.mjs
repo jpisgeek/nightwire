@@ -216,6 +216,39 @@ const io = (dir) => ({
   await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /rebase is in progress/, "refuses while a rebase is in progress");
   check(state() === before, "the rebase, HEAD, the partly resolved file and TASKS.md are exactly as they were");
 }
+{ // a rebase-apply in progress (rebase --apply stopped on a conflict, as git am would): refused, untouched
+  const dir = repo("midapply");
+  sh(dir, "checkout", "-q", "-b", "side");
+  writeFileSync(join(dir, "other.md"), "side\n"); sh(dir, "commit", "-q", "-am", "side edit");
+  sh(dir, "checkout", "-q", "main");
+  writeFileSync(join(dir, "other.md"), "main\n"); sh(dir, "commit", "-q", "-am", "main edit");
+  sh(dir, "checkout", "-q", "side");
+  const gitDir = join(dir, ".git");
+  check(spawnSync("git", ["rebase", "--apply", "main"], { cwd: dir }).status !== 0 && existsSync(join(gitDir, "rebase-apply")), "setup: rebase --apply stops on a conflict, with rebase-apply");
+  writeFileSync(join(dir, "other.md"), "side\nmain\n<<<<<<< still resolving\n");
+  const state = () => [
+    existsSync(join(gitDir, "rebase-merge")) || existsSync(join(gitDir, "rebase-apply")),
+    sh(dir, "rev-parse", "HEAD").trim(),
+    readFileSync(join(dir, "other.md"), "utf8"),
+    sh(dir, "status", "--porcelain"),
+    readFileSync(join(dir, "TASKS.md"), "utf8"),
+  ].join("\0");
+  const before = state();
+  await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /rebase is in progress/, "refuses while a rebase-apply is in progress");
+  check(state() === before, "the rebase-apply, HEAD, the partly resolved file and TASKS.md are exactly as they were");
+}
+for (const [name, broken] of [ // the rebase check itself fails: refused, nothing pulled or written
+  ["rev-parse fails", (base, ran) => ({ ...base, git: async (args) => { ran.push(args[0]); return args.includes("--git-path") ? { code: 128, stdout: "", stderr: "fatal: test failure" } : base.git(args); } })],
+  ["exists errors", (base, ran) => ({ ...base, git: async (args) => { ran.push(args[0]); return base.git(args); }, exists: async () => { throw new Error("timed out"); } })],
+  ["exists unclear", (base, ran) => ({ ...base, git: async (args) => { ran.push(args[0]); return base.git(args); }, exists: async () => undefined })],
+]) {
+  const dir = repo(`checkfail-${name.replace(/ /g, "-")}`);
+  const head = sh(dir, "rev-parse", "HEAD").trim();
+  const ran = [];
+  await throws(() => T.closeTask(broken(io(dir), ran), "t-2", "done", "2026-02-02"), /Could not check for a rebase/, `refuses when the rebase check fails (${name})`);
+  check(!ran.includes("pull") && !ran.includes("rebase"), `no pull or rebase is run (${name})`);
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE && sh(dir, "rev-parse", "HEAD").trim() === head && sh(dir, "status", "--porcelain").trim() === "", `nothing is touched (${name})`);
+}
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);
