@@ -4,11 +4,11 @@
 # Same-named templates are replaced; others are left alone. Run it on every
 # machine whose agents start helpers.
 #
-# Usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot] [<machine>]
+# Usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy] [<machine>]
 #   --agent   which agent CLI the plain names lead, worker and reviewer run
-#             (default codex). The claude-* and copilot-* templates are
-#             installed either way and always run Claude Code and Copilot CLI.
-#             Run the script again with another value to switch.
+#             (default codex). The claude-*, copilot-* and agy-* templates are
+#             installed either way and always run Claude Code, Copilot CLI and
+#             Antigravity CLI. Run the script again with another value to switch.
 #   <machine> a name from `hc machine ls` (macOS or Linux); default this computer
 # The Codex templates' instructions do not depend on Codex: to use another
 # agent CLI, change the `command:` line in each file first.
@@ -19,7 +19,7 @@ AGENT=codex
 MACHINE=
 
 usage() {
-  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot] [<machine>]" >&2
+  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy] [<machine>]" >&2
   exit 2
 }
 
@@ -42,8 +42,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$AGENT" in
-  codex|claude|copilot) ;;
-  *) echo "--agent must be codex, claude or copilot, not '$AGENT'" >&2; exit 2 ;;
+  codex|claude|copilot|agy) ;;
+  *) echo "--agent must be codex, claude, copilot or agy, not '$AGENT'" >&2; exit 2 ;;
 esac
 
 put_template() { # put_template <name> < content

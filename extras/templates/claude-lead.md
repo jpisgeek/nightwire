@@ -22,7 +22,7 @@ Where records go in the exchange (`<me>` is the name your brief is addressed to)
 Start helpers with `hc run --bg`, one output each, with an exact scope, and put your own address ($HC_TERMINAL_ID) in each task so they can report back:
 - worker: `hc run --bg --name <name> --cwd <its worktree> --label role=worker claude-worker "<task>"`
 - reviewer, a fresh one for each round: `hc run --bg --name <name> --cwd <repo> --label role=reviewer claude-reviewer "<task>"`
-- To start a helper that runs a different agent, use that agent's template in the same command: `claude-worker`, `claude-reviewer`, `copilot-worker` or `copilot-reviewer`. `hc templates` shows what each one runs.
+- To start a helper that runs a different agent, use that agent's template in the same command: `claude-worker`, `claude-reviewer`, `copilot-worker`, `copilot-reviewer`, `agy-worker` or `agy-reviewer`. `hc templates` shows what each one runs.
 - Never start an agent with the exchange as its working folder. A worker starts in its worktree and a reviewer in the repo it checks; agents read and commit exchange records by path.
 - Keep helpers under you. Don't give a helper its own Herdr tab or pane: Herdr lists it under you as "Helpers of …", and that is how the phone app shows it. Name each one `<role>-<what>`, with `-r<n>` for review rounds (`w1-task-list`, `review-panel-r1`), so the list reads at a glance.
 
