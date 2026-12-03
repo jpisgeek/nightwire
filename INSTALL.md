@@ -129,7 +129,8 @@ says which exchange paths to write, so its records show in the Exchange panel.
 Change it in
 `extras/templates/lead.md` to fit your exchange. Running the script again
 replaces the installed templates with the current ones. The fleet strip shows sub-agents
-under the session that started them, with their `role` label. The plain
+under the session that started them, with their `role` label. A blocked one comes first and shows how
+long it has waited, such as a helper at a folder-trust prompt. The plain
 templates run Codex; to use an agent CLI other than Codex or Claude Code,
 change each file's `command:` line.
 
