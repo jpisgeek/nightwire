@@ -132,6 +132,16 @@ replaces the installed templates with the current ones. The fleet strip shows su
 under the session that started them, with their `role` label. The templates
 run Codex; to use another agent CLI, change each file's `command:` line.
 
+`claude-lead`, `claude-worker` and `claude-reviewer` are the same three roles
+run by Claude Code, and the script installs them too. A Claude lead starts
+Claude helpers. Claude Code has no sandbox like Codex's `-s read-only`, so the
+roles are kept apart by the tools each one is started without:
+`claude-reviewer` has no Edit, Write, NotebookEdit, WebFetch, WebSearch or
+Agent tool, and `claude-worker` has no WebFetch, WebSearch or Agent tool.
+Both keep Bash, so this is weaker than Codex's sandbox. Claude Code asks you to
+trust a folder before it starts there: make worktrees inside a folder you
+already trust, or the helper waits at that prompt.
+
 ## Optional shortcuts
 
 `keys.nightwire.json` holds two shortcuts for this layout: Cmd-Shift-H
