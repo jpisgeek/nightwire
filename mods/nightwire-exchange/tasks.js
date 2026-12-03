@@ -122,8 +122,9 @@ export function gitError(res, what) {
 // 2. git pull --rebase; if it fails, abort a rebase it left in progress;
 // 3. change that one row; commit only TASKS.md as "tasks: <id> <status>";
 // 4. git push to the branch's existing upstream.
-// On any failure TASKS.md is put back as it was and the commit undone, and
-// the error is thrown. Resolves to the new commit's id.
+// On any failure the commit is undone and TASKS.md put back, if it still
+// holds what this wrote (a write refused as stale leaves the other agent's
+// edit alone), and the error is thrown. Resolves to the new commit's id.
 export async function closeTask(io, id, status, date = today()) {
   const git = async (args, what) => {
     const res = await io.git(args).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
@@ -146,8 +147,10 @@ export async function closeTask(io, id, status, date = today()) {
   const after = setStatus(before, id, status, date); // throws before anything is written
   const base = (await git(["rev-parse", "HEAD"], "git rev-parse")).trim();
   let commit = null;
+  let wrote = false;
   try {
     await io.write(after, before);
+    wrote = true;
     await git(["add", "--", TASKS_FILE], "git add");
     await git(["commit", "-m", `tasks: ${id} ${status}`, "--", TASKS_FILE], "git commit");
     commit = (await git(["rev-parse", "HEAD"], "git rev-parse")).trim();
@@ -155,11 +158,15 @@ export async function closeTask(io, id, status, date = today()) {
     return commit;
   } catch (err) {
     // Undo only what this did: the commit, if it is still on top, and TASKS.md.
+    // If the write itself was refused (another agent changed TASKS.md since the
+    // read), this wrote nothing, and the file holds that agent's edit: leave it.
+    if (!wrote) throw err;
     const head = commit && (await io.git(["rev-parse", "HEAD"]).catch(() => null));
     if (commit && String(head?.stdout ?? "").trim() === commit) await io.git(["reset", "--soft", base]).catch(() => null);
     await io.git(["reset", "-q", "--", TASKS_FILE]).catch(() => null);
+    // Put the file back only if it still holds what this wrote.
     const now = await Promise.resolve(io.read()).catch(() => null);
-    if (now !== before) await Promise.resolve(io.write(before, now)).catch(() => null);
+    if (now === after) await Promise.resolve(io.write(before, after)).catch(() => null);
     throw err;
   }
 }

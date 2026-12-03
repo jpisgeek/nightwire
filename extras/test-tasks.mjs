@@ -184,6 +184,16 @@ const io = (dir) => ({
   await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /git commit/, "a failed commit is reported");
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE && sh(dir, "status", "--porcelain").trim() === "", "after a failed commit TASKS.md is unchanged");
 }
+{ // another agent edits TASKS.md between the read and the write: the stale write is refused, their edit kept
+  const dir = repo("stale");
+  const theirs = SAMPLE.replace("| parked | t-4 | agent-a | 2026-01-04 |", "| parked | t-4 | agent-a | 2026-01-10 |");
+  const base = io(dir);
+  const racing = { ...base, write: async (text, expected) => { writeFileSync(join(dir, "TASKS.md"), theirs); return base.write(text, expected); } };
+  const head = sh(dir, "rev-parse", "HEAD").trim();
+  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /stale/, "a stale write is reported");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === theirs, "after a stale write TASKS.md holds the other agent's edit, byte for byte");
+  check(sh(dir, "rev-parse", "HEAD").trim() === head, "after a stale write nothing is committed");
+}
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);
