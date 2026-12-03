@@ -327,7 +327,7 @@ export default class Exchange extends View {
     }
     return h_flex().flex_none().gap(8).items_center().text_size(10)
       .when(uncommitted > 0, (el) => el.child(div().id("exchange-uncommitted").flex_none().text_color(t.ansi3 ?? t.working)
-        .tooltip("Written in the working tree but not committed yet. Listed below and marked; deliver-candidate accepts only committed verdicts.")
+        .tooltip("Written in the working tree but not committed yet. Listed below and marked. Until it is committed, it is not part of the record.")
         .child(`${uncommitted} uncommitted`)))
       .child(div().id("exchange-sync").flex_none().text_color(syncColor).tooltip(syncTip).child(sync));
   }

@@ -15,6 +15,10 @@ Every task, in this order:
 
 The exchange, a Git repo, is the record. A message between terminals points to a record; it is not the record.
 
+Where records go in the exchange (`<me>` is the name your brief is addressed to):
+- Your brief: `workspaces/<me>/in/from-<operator>/<handoff>/syn.md`. Claim it by writing `syn-ack.md` beside it. Close it with `ack.md` beside it, holding the receipt or its path, when the task is done.
+- Every other record: `workspaces/<me>/out/<project>/`. Put `verdict` in the name of each verdict file (`r1-verdict.md`) and start it with a `verdict: PASS` or `verdict: FAIL` line. Keep `verdict` and `review` out of other names, such as `r1-request.md`, because the Exchange panel lists files with those words as verdicts.
+
 Start helpers with `hc run --bg`, one output each, with an exact scope, and put your own address ($HC_TERMINAL_ID) in each task so they can report back:
 - worker: `hc run --bg --name <name> --cwd <its worktree> --label role=worker worker "<task>"`
 - reviewer, a fresh one for each round: `hc run --bg --name <name> --cwd <repo> --label role=reviewer reviewer "<task>"`
