@@ -4,11 +4,11 @@
 # Same-named templates are replaced; others are left alone. Run it on every
 # machine whose agents start helpers.
 #
-# Usage: sh extras/deploy-templates.sh [--agent codex|claude] [<machine>]
+# Usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot] [<machine>]
 #   --agent   which agent CLI the plain names lead, worker and reviewer run
-#             (default codex). claude-lead, claude-worker and claude-reviewer
-#             are installed either way and always run Claude Code. Run the
-#             script again with the other value to switch.
+#             (default codex). The claude-* and copilot-* templates are
+#             installed either way and always run Claude Code and Copilot CLI.
+#             Run the script again with another value to switch.
 #   <machine> a name from `hc machine ls` (macOS or Linux); default this computer
 # The Codex templates' instructions do not depend on Codex: to use another
 # agent CLI, change the `command:` line in each file first.
@@ -19,7 +19,7 @@ AGENT=codex
 MACHINE=
 
 usage() {
-  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude] [<machine>]" >&2
+  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot] [<machine>]" >&2
   exit 2
 }
 
@@ -42,11 +42,11 @@ while [ $# -gt 0 ]; do
 done
 
 case "$AGENT" in
-  codex|claude) ;;
-  *) echo "--agent must be codex or claude, not '$AGENT'" >&2; exit 2 ;;
+  codex|claude|copilot) ;;
+  *) echo "--agent must be codex, claude or copilot, not '$AGENT'" >&2; exit 2 ;;
 esac
 
-install() { # install <name> < content
+put_template() { # put_template <name> < content
   if [ -n "$MACHINE" ]; then
     # Remote paths start at that machine's home.
     hc file write --on "$MACHINE" ".config/herdr-core/templates/$1.md" >/dev/null
@@ -60,14 +60,14 @@ for f in "$DIR"/*.md; do
   name=$(basename "$f" .md)
   case "$name" in
     lead|worker|reviewer)
-      if [ "$AGENT" = claude ]; then
-        # The Claude Code version under the plain name; its lead starts plain-named helpers.
-        sed -E -e "s/^name: claude-/name: /" -e 's/ claude-(worker|reviewer) "/ \1 "/' \
-          "$DIR/claude-$name.md" | install "$name"
+      if [ "$AGENT" != codex ]; then
+        # That agent's version under the plain name; its lead starts plain-named helpers.
+        sed -E -e "s/^name: $AGENT-/name: /" -e "s/ $AGENT-(worker|reviewer) \"/ \\1 \"/" \
+          "$DIR/$AGENT-$name.md" | put_template "$name"
         continue
       fi ;;
   esac
-  install "$name" < "$f"
+  put_template "$name" < "$f"
 done
 echo "lead, worker and reviewer run $AGENT${MACHINE:+ on $MACHINE}"
 

@@ -55,13 +55,26 @@ check "claude lead keeps the name lead" "$T/lead.md" "name: lead"
 check "claude lead runs Claude Code" "$T/lead.md" "command: claude"
 check "claude lead starts the worker template" "$T/lead.md" "--label role=worker worker \"<task>\""
 check "claude lead starts the reviewer template" "$T/lead.md" "--label role=reviewer reviewer \"<task>\""
-check_not "claude lead names no claude- helper" "$T/lead.md" "claude-"
-check "claude reviewer cannot edit" "$T/reviewer.md" "command: claude --disallowedTools Edit,Write,NotebookEdit,WebFetch,WebSearch,Agent"
+check_not "claude lead starts no claude- worker" "$T/lead.md" "role=worker claude-worker"
+check_not "claude lead starts no claude- reviewer" "$T/lead.md" "role=reviewer claude-reviewer"
+check "claude reviewer cannot edit" "$T/reviewer.md" "--disallowedTools Edit Write NotebookEdit"
+check "claude worker cannot push" "$T/worker.md" "\"Bash(git * push*)\""
 check "claude worker keeps the name worker" "$T/worker.md" "name: worker"
 check "claude-lead is still installed" "$T/claude-lead.md" "name: claude-lead"
 check "it says which agent the plain names run" "$TMP/claude/stdout" "lead, worker and reviewer run claude"
 
-# 3. --agent codex is the same as no option.
+# 3. --agent copilot: the plain names run Copilot CLI and start plain-named helpers.
+deploy copilot --agent copilot
+T="$TMP/copilot/out/local/$TMP/copilot/home/.config/herdr-core/templates"
+check "copilot lead keeps the name lead" "$T/lead.md" "name: lead"
+check "copilot lead runs Copilot" "$T/lead.md" "command: copilot --allow-all-tools"
+check "copilot lead starts the worker template" "$T/lead.md" "--label role=worker worker \"<task>\""
+check "copilot lead starts the reviewer template" "$T/lead.md" "--label role=reviewer reviewer \"<task>\""
+check "copilot reviewer cannot write" "$T/reviewer.md" "--deny-tool write"
+check "copilot-lead is still installed" "$T/copilot-lead.md" "name: copilot-lead"
+check "it says the plain names run copilot" "$TMP/copilot/stdout" "lead, worker and reviewer run copilot"
+
+# 3b. --agent codex is the same as no option.
 deploy codex --agent codex
 T="$TMP/codex/out/local/$TMP/codex/home/.config/herdr-core/templates"
 check "--agent codex lead runs Codex" "$T/lead.md" "command: codex"
@@ -77,6 +90,15 @@ for bad in "--agent gemini" "--agent" "--bogus"; do
   # shellcheck disable=SC2086 # split on purpose
   if deploy "bad$name" $bad; then fail "'$bad' should exit non-zero"; else pass "'$bad' exits non-zero"; fi
   if [ -d "$TMP/bad$name/out" ]; then fail "'$bad' should write nothing"; else pass "'$bad' writes nothing"; fi
+done
+
+# 6. The claude-* and copilot-* files hold the same instructions as the plain ones,
+#    apart from the helper template names in the lead.
+for agent in claude copilot; do
+  for role in lead worker reviewer; do
+    b=$(sed '1,5d' "$HERE/templates/$agent-$role.md" | sed -E "s/ $agent-(worker|reviewer) \"/ \\1 \"/")
+    if [ "$(sed 1,5d "$HERE/templates/$role.md")" = "$b" ]; then pass "$agent-$role matches $role"; else fail "$agent-$role instructions differ from $role"; fi
+  done
 done
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

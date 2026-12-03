@@ -134,24 +134,46 @@ templates run Codex; to use an agent CLI other than Codex or Claude Code,
 change each file's `command:` line.
 
 `claude-lead`, `claude-worker` and `claude-reviewer` are the same three roles
-run by Claude Code, and the script installs them too. A Claude lead starts
-Claude helpers. To make the plain names `lead`, `worker` and `reviewer` run
-Claude Code instead of Codex, add `--agent claude`; run it again with
-`--agent codex` (the default) to switch back:
+run by Claude Code, and `copilot-lead`, `copilot-worker` and `copilot-reviewer`
+run them with GitHub Copilot CLI. The script installs all of them. A lead starts
+helpers of its own agent, and can start a helper of another agent by its
+template name. To make the plain names `lead`, `worker` and `reviewer` run
+Claude Code or Copilot instead of Codex, add `--agent claude` or
+`--agent copilot`; run it again with `--agent codex` (the default) to switch back:
 
 ```sh
 sh extras/deploy-templates.sh --agent claude             # this computer
-sh extras/deploy-templates.sh --agent claude my-studio   # another machine
+sh extras/deploy-templates.sh --agent copilot my-studio  # another machine
 ```
 
 The script ends by saying which agent the plain names run. Either way, the
-`claude-` names still run Claude Code. Claude Code has no sandbox like Codex's `-s read-only`, so the
-roles are kept apart by the tools each one is started without:
-`claude-reviewer` has no Edit, Write, NotebookEdit, WebFetch, WebSearch or
-Agent tool, and `claude-worker` has no WebFetch, WebSearch or Agent tool.
-Both keep Bash, so this is weaker than Codex's sandbox. Claude Code asks you to
-trust a folder before it starts there: make worktrees inside a folder you
-already trust, or the helper waits at that prompt.
+`claude-` and `copilot-` names still run their own agent.
+
+Codex's leads and workers ask you before they act. The Claude Code and Copilot
+leads and workers don't: they run without prompts, so a lead can direct its
+helpers, and are started without the commands that can lose work or reach
+past the task:
+
+| Role | Claude Code | Copilot CLI |
+|---|---|---|
+| lead, worker | `--permission-mode bypassPermissions`; no `git push`, `git merge`, `git reset`, `rm`, `kill`, `pkill` or `killall` | `--allow-all-tools`; the same commands denied |
+| reviewer | only read-only `git` commands, `hc` and tools such as `od`, `shasum`, `wc` and `diff`; no Edit or Write | the same |
+
+Each Claude Code rule has a second form, such as `git * push*`, because
+`Bash(git push*)` alone does not match `git -C <path> push`. Copilot's deny
+rules match that form already. These are rules, not a sandbox: a worker can
+still change files outside its worktree. Use Codex where you need a sandbox.
+
+Known limits:
+- Copilot can drop a helper's first message. The lead checks each new helper
+  and sends its task again one time.
+- Claude Code asks you to trust each new folder, and a trusted folder does not
+  cover the folders inside it. A Claude helper in a new worktree waits at that
+  prompt; the lead tells you and does not answer it. Copilot's trust covers
+  the folders inside a trusted folder.
+- Copilot's shell check reads `hc kill <t>` as the system `kill` and blocks it.
+  A Copilot lead lists the helpers it could not end; they end when the lead ends.
+- Copilot commits only with its own `Co-authored-by: Copilot` line.
 
 `sh extras/test-deploy-templates.sh` checks the script against a stand-in
 `hc`, without touching your templates.
