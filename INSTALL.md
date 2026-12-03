@@ -129,18 +129,32 @@ says which exchange paths to write, so its records show in the Exchange panel.
 Change it in
 `extras/templates/lead.md` to fit your exchange. Running the script again
 replaces the installed templates with the current ones. The fleet strip shows sub-agents
-under the session that started them, with their `role` label. The templates
-run Codex; to use another agent CLI, change each file's `command:` line.
+under the session that started them, with their `role` label. The plain
+templates run Codex; to use an agent CLI other than Codex or Claude Code,
+change each file's `command:` line.
 
 `claude-lead`, `claude-worker` and `claude-reviewer` are the same three roles
 run by Claude Code, and the script installs them too. A Claude lead starts
-Claude helpers. Claude Code has no sandbox like Codex's `-s read-only`, so the
+Claude helpers. To make the plain names `lead`, `worker` and `reviewer` run
+Claude Code instead of Codex, add `--agent claude`; run it again with
+`--agent codex` (the default) to switch back:
+
+```sh
+sh extras/deploy-templates.sh --agent claude             # this computer
+sh extras/deploy-templates.sh --agent claude my-studio   # another machine
+```
+
+The script ends by saying which agent the plain names run. Either way, the
+`claude-` names still run Claude Code. Claude Code has no sandbox like Codex's `-s read-only`, so the
 roles are kept apart by the tools each one is started without:
 `claude-reviewer` has no Edit, Write, NotebookEdit, WebFetch, WebSearch or
 Agent tool, and `claude-worker` has no WebFetch, WebSearch or Agent tool.
 Both keep Bash, so this is weaker than Codex's sandbox. Claude Code asks you to
 trust a folder before it starts there: make worktrees inside a folder you
 already trust, or the helper waits at that prompt.
+
+`sh extras/test-deploy-templates.sh` checks the script against a stand-in
+`hc`, without touching your templates.
 
 ## Optional shortcuts
 
