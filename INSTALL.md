@@ -210,6 +210,20 @@ Each Claude Code rule has a second form, such as `git * push*`, because
 rules match that form already. These are rules, not a sandbox: a worker can
 still change files outside its worktree. Use Codex where you need a sandbox.
 
+One Herdr space per project, with its lead in its own tab. Start the lead
+from inside the project's space, in the project's repo or a worktree, never
+in the exchange: agents reach exchange records by path. If you started it
+outside Herdr, give it a tab and name the tab `lead · <task>`:
+
+```sh
+herdr-app do terminal.keep '{"terminal":"<t>","place":"tab"}'
+```
+
+The lead's helpers don't get tabs or panes of their own. They are listed
+under the lead as "Helpers of …", which is also how the phone app shows them,
+named `<role>-<what>` with `-r<n>` for review rounds, such as
+`review-panel-r1`.
+
 Known limits:
 - Copilot can drop a helper's first message. The lead checks each new helper
   and sends its task again one time.
