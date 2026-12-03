@@ -165,7 +165,7 @@ against throwaway Git repos.
 ## Role templates (optional)
 
 `extras/templates` holds `lead`, `worker` and `reviewer` roles for Codex, Claude
-Code and Copilot CLI. The roles follow the same exchange workflow. Install them on each
+Code, Copilot CLI and Antigravity CLI (`agy`). The roles follow the same exchange workflow. Install them on each
 machine whose agents start helpers:
 
 ```sh
@@ -186,30 +186,32 @@ long it has waited, such as a helper at a folder-trust prompt. The plain
 templates run Codex by default.
 
 `claude-lead`, `claude-worker` and `claude-reviewer` are the same three roles
-run by Claude Code, and `copilot-lead`, `copilot-worker` and `copilot-reviewer`
-run them with GitHub Copilot CLI. The script installs all of them. A lead starts
+run by Claude Code, `copilot-lead`, `copilot-worker` and `copilot-reviewer`
+run them with GitHub Copilot CLI, and `agy-lead`, `agy-worker` and `agy-reviewer`
+run them with Antigravity CLI (`agy`). The script installs all of them. A lead starts
 helpers of its own agent, and can start a helper of another agent by its
 template name. To make the plain names `lead`, `worker` and `reviewer` run
-Claude Code or Copilot instead of Codex, add `--agent claude` or
-`--agent copilot`; run it again with `--agent codex` (the default) to switch back:
+Claude Code, Copilot or Antigravity instead of Codex, add `--agent claude`,
+`--agent copilot` or `--agent agy`; run it again with `--agent codex` (the default) to switch back:
 
 ```sh
 sh extras/deploy-templates.sh --agent claude             # this computer
+sh extras/deploy-templates.sh --agent agy                # this computer (Antigravity CLI)
 sh extras/deploy-templates.sh --agent copilot my-studio  # another machine
 ```
 
 The script ends by saying which agent the plain names run. Either way, the
-`claude-` and `copilot-` names still run their own agent.
+`claude-`, `copilot-` and `agy-` names still run their own agent.
 
 Codex's leads and workers ask you before they act. The Claude Code and Copilot
 leads and workers don't: they run without prompts, so a lead can direct its
 helpers, and are started without the commands that can lose work or reach
 past the task:
 
-| Role | Claude Code | Copilot CLI |
-|---|---|---|
-| lead, worker | `--permission-mode bypassPermissions`; no `git push`, `git merge`, `git reset`, `rm`, `kill`, `pkill` or `killall` | `--allow-all-tools`; the same commands denied |
-| reviewer | only read-only `git` commands, `hc` and tools such as `od`, `shasum`, `wc` and `diff`; no Edit or Write | the same |
+| Role | Claude Code | Copilot CLI | Antigravity CLI (`agy`) |
+|---|---|---|---|
+| lead, worker | `--permission-mode bypassPermissions`; no `git push`, `git merge`, `git reset`, `rm`, `kill`, `pkill` or `killall` | `--allow-all-tools`; the same commands denied | `--sandbox --mode accept-edits` (sandboxed terminal + auto-accepted workspace edits; prompts on unsandboxed commands) |
+| reviewer | only read-only `git` commands, `hc` and tools such as `od`, `shasum`, `wc` and `diff`; no Edit or Write | the same | `--sandbox --mode plan` (sandboxed read-only plan mode) |
 
 Each Claude Code rule has a second form, such as `git * push*`, because
 `Bash(git push*)` alone does not match `git -C <path> push`. Copilot's deny
