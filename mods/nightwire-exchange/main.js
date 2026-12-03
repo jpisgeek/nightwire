@@ -1,7 +1,8 @@
-// Exchange: a read-only view of an agent-exchange Git repo, the record that
-// agents hand work through. It shows open handoffs, the latest verdicts and
-// recent commits, on this computer or another Herdr machine. It never writes:
-// approvals and other decisions stay commits you make yourself.
+// Exchange: a view of an agent-exchange Git repo, the record that agents hand
+// work through. It shows open handoffs, the latest verdicts and recent
+// commits, on this computer or another Herdr machine. That part never writes:
+// approvals and other decisions stay commits you make yourself. The optional
+// Tasks section (below) is the one exception, and it writes only TASKS.md.
 //
 // It reads the working tree, not just commits: files an agent wrote but has
 // not committed yet are listed too, marked "uncommitted", with their count in
@@ -24,10 +25,30 @@
 //
 // Commands, all on the configured machine: git (ls-files, status, log, grep,
 // show), plus stat for the times of uncommitted files and cat to show one.
+//
+// Tasks (opt-in): add "tasks" to the same file to list TASKS.md at the top:
+//   { "path": "git/agent-exchange", "tasks": { "lead": "t12" } }
+// It groups rows as Waiting on you (any waiting-* status, or "waiting" if you
+// name one), Doing, Open and Parked; done and dropped rows are hidden. Click a
+// row for its first link (a URL opens in the browser; a path or commit shows
+// under the row), or for TASKS.md at that row when it has none.
+// Done and Drop ask for a second click within a few seconds, then: refuse if
+// TASKS.md has uncommitted changes; git pull --rebase; change that row's status
+// and updated date and nothing else; commit TASKS.md alone as
+// "tasks: <id> done|dropped"; git push to the branch's existing upstream. If
+// any step fails, it shows the error, undoes its commit and puts TASKS.md back.
+// Scan runs the exchange's read-only bin/tasks-scan and lists what it found.
+// Go investigate, after a second click, sends one `hc send <lead> "<id>:
+// <reason>"` to "lead"; without "lead" that button is not shown. It starts
+// no agents. The row logic lives in tasks.js, tested by extras/test-tasks.mjs.
+// Tasks is a section of this panel rather than its own mod so it shares this
+// panel's config, machine and switch: no second settings file, layout entry or
+// status-bar button to keep in step.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, checking, exec, home, layout, readTextFile, theme, window } from "herdr";
+import { appHome, checking, exec, hc, home, layout, readTextFile, theme, window, writeTextFile } from "herdr";
+import { TASKS_FILE, closeTask, groups, investigateMessage, parseScan, parseTasks, target } from "./tasks.js";
 
 const CONFIG = "nightwire-exchange.json";
 const POLL_MS = 30000; // how stale the view may get while shown
@@ -37,6 +58,8 @@ const VERDICTS_SHOWN = 8;
 const COMMITS_SHOWN = 6;
 const PREVIEW_LINES = 60;
 const STAGES = ["ack.md", "syn-ack.md", "syn.md"]; // latest stage first
+const CONFIRM_MS = 4000; // how long a first click on Done, Drop or Go investigate stays armed
+const TASK_GROUPS = [["waiting", "WAITING ON YOU"], ["doing", "DOING"], ["open", "OPEN"], ["parked", "PARKED"]];
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -65,7 +88,13 @@ async function readConfig() {
     // A remote command starts in that machine's home, so "~/x" becomes "x" there.
     if (machine) dir = dir.startsWith("~/") ? dir.slice(2) : dir;
     else dir = dir.startsWith("~/") ? home() + dir.slice(1) : dir.startsWith("/") || /^[a-z]:[\\/]/i.test(dir) ? dir : `${home()}/${dir}`;
-    return { machine, dir, path: raw.path.trim() };
+    // "tasks": true or { "lead": "<hc address>", "waiting": "<status>" } turns the Tasks section on.
+    const t = raw.tasks;
+    const tasks = t === true || (t && typeof t === "object") ? {
+      lead: typeof t?.lead === "string" && t.lead.trim() ? t.lead.trim() : null,
+      waiting: typeof t?.waiting === "string" && t.waiting.trim() ? t.waiting.trim().toLowerCase() : null,
+    } : null;
+    return { machine, dir, path: raw.path.trim(), tasks };
   } catch {
     return { error: `${CONFIG} is not valid JSON` };
   }
@@ -182,6 +211,12 @@ export default class Exchange extends View {
     this.loading = false;
     this.at = 0;
     this.open = null; // { path, text }
+    this.tasks = null; // { rows, text } or { error }
+    this.scan = null; // { findings, generated } or { error }
+    this.scanning = false;
+    this.armed = null; // { key, until }: the button waiting for its second click
+    this.busy = null; // the key of the write or send in progress
+    this.notice = null; // { text, error }: the last Done/Drop/send outcome
     if (checking()) return;
     cx.spawn(async (cx) => this.load(cx));
     // Refresh when shown and stale: every POLL_MS while open, and within
@@ -228,6 +263,7 @@ export default class Exchange extends View {
         this.data = null;
         return;
       }
+      const tasksRead = this.config.tasks ? this.readTasks() : Promise.resolve(null);
       const [files, status, log, verdicts] = await Promise.all([
         this.git(["ls-files", "--", "workspaces"]),
         this.git(["status", "--porcelain=v1", "-z", "-b", "-uall", "--", "workspaces"]),
@@ -246,6 +282,8 @@ export default class Exchange extends View {
       // grep exits 1 when nothing matches: no verdict lines, not an error.
       const found = parseVerdicts(all, verdicts.code === 0 ? String(verdicts.stdout) : "", touched, changed);
       this.data = { ...handoffs, verdicts: found, commits: commits.slice(0, COMMITS_SHOWN), branch, changed };
+      this.tasks = await tasksRead.then((text) => text == null ? { error: `No ${TASKS_FILE} in this exchange.` }
+        : { text, rows: parseTasks(text) }).catch((e) => this.config.tasks ? { error: String(e?.message ?? e).split("\n")[0] } : null);
       this.error = null;
       this.at = Date.now() / 1000;
     } catch (err) {
@@ -276,6 +314,219 @@ export default class Exchange extends View {
       this.open.text = lines.slice(0, PREVIEW_LINES).join("\n") + (lines.length > PREVIEW_LINES ? "\n…" : "");
       cx.notify();
     });
+  }
+
+  // TASKS.md as it is on disk, or null when there is none.
+  async readTasks() {
+    const { machine, dir } = this.config;
+    const res = await exec("cat", [`${dir}/${TASKS_FILE}`], { on: machine, timeout: 15000 });
+    return res.code === 0 ? String(res.stdout) : null;
+  }
+
+  // Replace TASKS.md. Here, only if it still holds `expected`; on another
+  // machine, through a temporary file and a rename.
+  async writeTasks(text, expected) {
+    const { machine, dir } = this.config;
+    const file = `${dir}/${TASKS_FILE}`;
+    if (!machine) return writeTextFile(file, text, expected);
+    const res = await exec("sh", ["-c", 'printf "%s" "$1" > "$2.nightwire-tmp" && mv "$2.nightwire-tmp" "$2"', "sh", text, file],
+      { on: machine, timeout: 15000 });
+    if (res.code !== 0) throw new Error(String(res.stderr || "Could not write TASKS.md").trim().split("\n")[0]);
+  }
+
+  // Two-click confirm: the first click arms the button for CONFIRM_MS, a
+  // second click in that time runs it.
+  confirm(key, cx, action) {
+    if (this.busy) return;
+    if (this.armed?.key === key && Date.now() < this.armed.until) {
+      this.armed = null;
+      action();
+    } else {
+      this.armed = { key, until: Date.now() + CONFIRM_MS };
+      cx.timer.after(CONFIRM_MS + 50, (cx) => {
+        if (this.armed?.key === key && Date.now() >= this.armed.until) this.armed = null;
+        cx.notify();
+      });
+    }
+    cx.notify();
+  }
+
+  closeRow(row, status, cx) {
+    this.busy = `task-${status}-${row.id}`;
+    this.notice = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const io = { git: (args) => this.git(args), read: () => this.readTasks(), write: (text, expected) => this.writeTasks(text, expected) };
+      try {
+        const commit = await closeTask(io, row.id, status);
+        this.notice = { text: `${row.id} ${status} · ${commit.slice(0, 7)} pushed` };
+      } catch (err) {
+        this.notice = { text: `${row.id} not changed: ${String(err?.message ?? err).split("\n")[0]}`, error: true };
+      } finally {
+        this.busy = null;
+        cx.notify();
+      }
+      await this.load(cx);
+    });
+  }
+
+  runScan(cx) {
+    if (this.scanning) return;
+    this.scanning = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const { machine, dir } = this.config;
+      try {
+        const res = await exec(`${dir}/bin/tasks-scan`, [], { on: machine, timeout: 60000 });
+        try {
+          this.scan = parseScan(String(res.stdout));
+        } catch (err) {
+          throw res.code !== 0 && !String(res.stdout).trim() ? new Error(String(res.stderr || "tasks-scan failed").trim().split("\n")[0]) : err;
+        }
+      } catch (err) {
+        this.scan = { error: String(err?.message ?? err).split("\n")[0] };
+      } finally {
+        this.scanning = false;
+        cx.notify();
+      }
+    });
+  }
+
+  investigate(f, i, cx) {
+    const lead = this.config.tasks?.lead;
+    if (!lead) return;
+    this.busy = `scan-${i}`;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await hc(["send", lead, investigateMessage(f)]).catch((e) => ({ code: 1, stderr: String(e) }));
+      this.notice = res.code === 0 ? { text: `Sent to ${lead}: ${f.id ?? f.kind}` }
+        : { text: `Not sent: ${String(res.stderr || res.stdout || "hc send failed").trim().split("\n")[0]}`, error: true };
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  // Show something under a row; a second click hides it. `read` resolves to its text.
+  peek(key, read, cx) {
+    if (this.open?.path === key) {
+      this.open = null;
+      cx.notify();
+      return;
+    }
+    this.open = { path: key, text: null };
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const text = await read().catch((e) => String(e?.message ?? e));
+      if (this.open?.path !== key) return;
+      const lines = String(text).split("\n");
+      this.open.text = lines.slice(0, PREVIEW_LINES).join("\n") + (lines.length > PREVIEW_LINES ? "\n…" : "");
+      cx.notify();
+    });
+  }
+
+  // A task row's first link, or TASKS.md from that row on.
+  openTask(row, cx) {
+    const { machine, dir } = this.config;
+    const at = () => {
+      const lines = (this.tasks?.text ?? "").split("\n");
+      return `${TASKS_FILE}, line ${row.line + 1}:\n` + lines.slice(row.line).join("\n");
+    };
+    const to = target(row);
+    if (to.kind === "url") {
+      exec("open", [to.url]).catch(() => exec("xdg-open", [to.url])).catch(() => null);
+      return;
+    }
+    this.peek(`task:${row.id}`, async () => {
+      if (to.kind === "commit") {
+        const res = await this.git(["show", "--stat", "--format=%h %s%n%an · %ad", to.commit]);
+        if (res.code === 0) return String(res.stdout);
+      }
+      if (to.kind === "path") {
+        const p = to.path;
+        const file = p.startsWith("/") ? p : p.startsWith("~/") ? (machine ? p.slice(2) : home() + p.slice(1)) : `${dir}/${p}`;
+        const res = await exec("cat", [file], { on: machine, timeout: 15000 });
+        if (res.code === 0) return String(res.stdout);
+      }
+      return at();
+    }, cx);
+  }
+
+  button(t, key, label, armedLabel, onClick, color) {
+    const armed = this.armed?.key === key && Date.now() < this.armed.until;
+    const busy = this.busy === key;
+    return div().id(key).flex_none().px(6).py(1).rounded(5).text_size(10)
+      .text_color(armed ? (t.ansi1 ?? t.accent) : busy ? t.dim : (color ?? t.muted))
+      .border_1().border_color(armed ? (t.ansi1 ?? t.accent) : t.border)
+      .cursor_pointer().hover((el) => el.bg(t.hover))
+      .on_click((_e, cx) => onClick(cx))
+      .child(busy ? "…" : armed ? armedLabel : label);
+  }
+
+  taskRow(t, row, i) {
+    const key = `task:${row.id}`;
+    const expanded = this.open?.path === key;
+    const id = `exchange-task-${i}`;
+    const sub = [row.id, row.owner, row.updated].filter(Boolean).join(" · ");
+    return v_flex().id(id).flex_none()
+      .child(h_flex().px(6).py(4).gap(6).items_center().rounded(6).bg(expanded ? t.selected : "#00000000")
+        .child(v_flex().id(`${id}-open`).flex_1().min_w(0).gap(1).cursor_pointer()
+          .tooltip(row.links[0] ?? `${TASKS_FILE}, line ${row.line + 1}`)
+          .on_click((_e, cx) => this.openTask(row, cx))
+          .child(div().truncate().text_size(11.5).text_color(t.foreground).child(row.title || row.id))
+          .child(div().truncate().text_size(10).text_color(t.dim).child(sub)))
+        .child(this.button(t, `task-done-${row.id}`, "Done", "Confirm done",
+          (cx) => this.confirm(`task-done-${row.id}`, cx, () => this.closeRow(row, "done", cx)), t.ansi2 ?? t.done))
+        .child(this.button(t, `task-dropped-${row.id}`, "Drop", "Confirm drop",
+          (cx) => this.confirm(`task-dropped-${row.id}`, cx, () => this.closeRow(row, "dropped", cx)))))
+      .when(expanded, (el) => el.child(div().id(`${id}-text`).mx(6).mb(4).p(8).max_h(320).overflow_y_scrollbar()
+        .rounded(6).bg(t.surface).border_1().border_color(t.border)
+        .font_family("Geist Mono").text_size(10.5).text_color(t.muted).whitespace_normal()
+        .child(this.open.text ?? "Loading…")));
+  }
+
+  // The Tasks section: grouped rows, the last outcome, and the scan.
+  tasksSection(t, el) {
+    const tk = this.tasks;
+    const lead = this.config.tasks?.lead;
+    el = el.child(h_flex().mt(10).mb(2).gap(6).items_center()
+      .child(div().text_size(10.5).font_semibold().text_color(t.ansi5).child("TASKS"))
+      .child(div().flex_1())
+      .child(div().id("exchange-scan").flex_none().px(6).py(1).rounded(5).text_size(10)
+        .text_color(this.scanning ? t.dim : t.muted).cursor_pointer().hover((e) => e.bg(t.hover))
+        .tooltip("Run bin/tasks-scan: a read-only check for abandoned tasks")
+        .on_click((_e, cx) => this.runScan(cx))
+        .child(this.scanning ? "Scanning…" : "Scan")));
+    if (this.notice) el = el.child(div().px(6).text_size(10.5).text_color(this.notice.error ? (t.ansi1 ?? t.accent) : t.dim).child(this.notice.text));
+    if (!tk) return el;
+    if (tk.error) return el.child(div().px(6).text_size(11).text_color(t.dim).child(tk.error));
+    const g = groups(tk.rows, this.config.tasks.waiting);
+    let i = 0;
+    for (const [name, title] of TASK_GROUPS) {
+      const rows = g[name];
+      if (!rows.length && name !== "waiting") continue;
+      el = el.child(h_flex().mt(6).mb(1).px(6).gap(6).items_center()
+        .child(div().text_size(10).font_semibold().text_color(t.dim).child(title))
+        .child(name === "waiting"
+          ? div().flex_none().px(5).rounded(8).text_size(10).font_semibold()
+            .bg(rows.length ? (t.ansi1 ?? t.accent) : t.surface).text_color(rows.length ? t.background : t.dim).child(String(rows.length))
+          : div().text_size(10).text_color(t.dim).child(String(rows.length))));
+      el = el.children(rows.map((r) => this.taskRow(t, r, i++)));
+    }
+    const s = this.scan;
+    if (s?.error) el = el.child(div().px(6).mt(4).text_size(10.5).text_color(t.ansi1 ?? t.accent).child(`Scan: ${s.error}`));
+    else if (s) {
+      el = el.child(h_flex().mt(6).mb(1).px(6).gap(6)
+        .child(div().text_size(10).font_semibold().text_color(t.dim).child("SCAN"))
+        .child(div().text_size(10).text_color(t.dim).child(s.findings.length ? String(s.findings.length) : "nothing abandoned")));
+      el = el.children(s.findings.map((f, n) => h_flex().id(`exchange-finding-${n}`).px(6).py(3).gap(6).items_center()
+        .tooltip([f.kind, f.owner, f.path].filter(Boolean).join(" · "))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(div().truncate().text_size(11).text_color(t.foreground).child(f.id ?? f.path ?? f.kind))
+          .child(div().truncate().text_size(10).text_color(t.dim).child(f.reason)))
+        .when(Boolean(lead), (e) => e.child(this.button(t, `scan-${n}`, "Go investigate", `Send to ${lead}`,
+          (cx) => this.confirm(`scan-${n}`, cx, () => this.investigate(f, n, cx)))))));
+    }
+    return el;
   }
 
   section(t, title, count) {
@@ -361,6 +612,7 @@ export default class Exchange extends View {
     const stateColor = { open: t.accent, claimed: t.working };
     const kindColor = { pass: t.ansi2 ?? t.done, fail: t.ansi1 ?? t.accent, note: t.dim };
     return view.child(this.strip(t, d)).child(v_flex().id("exchange-scroll").flex_1().min_h(0).overflow_y_scrollbar()
+      .when(Boolean(c.tasks), (el) => this.tasksSection(t, el))
       .child(this.section(t, "OPEN HANDOFFS", `${d.open.length} open · ${d.closed} closed`))
       .when(d.open.length === 0, (el) => el.child(div().px(6).text_size(11).text_color(t.dim).child("Nothing waiting.")))
       .children(d.open.slice(0, OPEN_SHOWN).map((h, i) => this.row(t, `exchange-handoff-${i}`, h.latest,

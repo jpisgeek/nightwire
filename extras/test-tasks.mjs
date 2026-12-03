@@ -1,0 +1,165 @@
+// Tests for the Exchange panel's Tasks logic (mods/nightwire-exchange/tasks.js):
+// reading TASKS.md, the one-row edit, and Done/Drop against real Git repos in
+// a temporary folder, including the failure paths.
+// Usage: node extras/test-tasks.mjs
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const T = await import(join(HERE, "../mods/nightwire-exchange/tasks.js"));
+const TMP = mkdtempSync(join(tmpdir(), "nightwire-tasks-"));
+process.on("exit", () => rmSync(TMP, { recursive: true, force: true }));
+
+let failures = 0;
+const fail = (m) => { console.log(`FAIL: ${m}`); failures++; };
+const pass = (m) => console.log(`ok:   ${m}`);
+const check = (ok, m) => (ok ? pass(m) : fail(m));
+async function throws(fn, pattern, m) {
+  try { await fn(); fail(`${m} (did not throw)`); } catch (e) {
+    check(pattern.test(String(e?.message ?? e)), `${m} (${String(e?.message ?? e)})`);
+  }
+}
+
+// Sample rows only: no real tasks, names or machines.
+const SAMPLE = [
+  "# Tasks",
+  "",
+  "Intro text | with a pipe that is not a table.",
+  "",
+  "| status | id | owner | updated | title | links |",
+  "|--------|----|-------|---------|-------|-------|",
+  "| open | t-1 | agent-a | 2026-01-01 | First \\| with pipe | https://example.com/x, notes/a.md |",
+  "| doing   | t-2 | agent-b | 2026-01-02 | Second |  |",
+  "| waiting-you | t-3 | you | 2026-01-03 | Third | abc1234 |",
+  "| parked | t-4 | agent-a | 2026-01-04 | Fourth | workspaces/x/out/y.md |",
+  "| done | t-5 | agent-a | 2026-01-05 | Fifth | |",
+  "| dropped | t-6 | agent-a | 2026-01-06 | Sixth | |",
+  "",
+  "Trailing text.",
+  "",
+].join("\n");
+
+// --- parsing ---
+const rows = T.parseTasks(SAMPLE);
+check(rows.length === 6, "parses six rows and skips header, rule and prose");
+check(rows[0].title === "First | with pipe", "unescapes \\| in a title");
+check(rows[0].links.join(",") === "https://example.com/x,notes/a.md", "splits links on commas");
+check(rows[1].status === "doing" && rows[1].links.length === 0, "trims cells; empty links are none");
+check(rows[0].line === 6, "records each row's line");
+const g = T.groups(rows, null);
+check(g.waiting.length === 1 && g.doing.length === 1 && g.open.length === 1 && g.parked.length === 1, "groups by status");
+check(![...g.waiting, ...g.doing, ...g.open, ...g.parked].some((r) => r.status === "done" || r.status === "dropped"), "hides done and dropped");
+check(T.groups(rows, "waiting-someone").waiting.length === 0, "a named waiting status matches only itself");
+check(T.target(rows[0]).kind === "url", "first link: URL");
+check(T.target(rows[1]).kind === "row", "no link: TASKS.md at the row");
+check(T.target(rows[2]).kind === "commit", "first link: commit");
+check(T.target(rows[3]).kind === "path", "first link: path");
+check(T.parseTasks("| a | b |\n|---|---|\n| x | y |\n").length === 0, "ignores tables with another header");
+
+// --- the one-row edit ---
+const edited = T.setStatus(SAMPLE, "t-2", "done", "2026-02-02");
+const a = SAMPLE.split("\n"), b = edited.split("\n");
+check(a.length === b.length && a.every((l, i) => i === 7 || l === b[i]), "other lines are byte-identical");
+check(b[7] === "| done   | t-2 | agent-b | 2026-02-02 | Second |  |", `edits only status and updated (${b[7]})`);
+const piped = T.setStatus(SAMPLE, "t-1", "dropped", "2026-02-02").split("\n")[6];
+check(piped === "| dropped | t-1 | agent-a | 2026-02-02 | First \\| with pipe | https://example.com/x, notes/a.md |", "keeps an escaped pipe in the title");
+const crlf = SAMPLE.replace(/\n/g, "\r\n");
+check(T.setStatus(crlf, "t-2", "done", "2026-02-02").split("\r\n")[7].endsWith("|  |"), "keeps CRLF line endings");
+await throws(() => T.setStatus(SAMPLE, "t-9", "done", "2026-02-02"), /No row t-9/, "refuses an unknown id");
+await throws(() => T.setStatus(SAMPLE, "t-5", "dropped", "2026-02-02"), /already done/, "refuses a closed row");
+await throws(() => T.setStatus(SAMPLE.replace("| done |", "| open | t-1 | x | 2026-01-01 | Dup | |\n| done |"), "t-1", "done", "2026-02-02"), /2 rows/, "refuses a duplicated id");
+await throws(() => T.setStatus(SAMPLE, "t-1", "open", "2026-02-02"), /Not a closing status/, "only done or dropped");
+
+// --- scan output ---
+const scan = T.parseScan(JSON.stringify({ generated: "2026-01-01T00:00:00Z", findings: [{ kind: "stale-row", id: "t-1", owner: "agent-a", reason: "Not updated in 4 days.", path: null }] }));
+check(scan.findings.length === 1 && T.investigateMessage(scan.findings[0]) === "t-1: Not updated in 4 days.", "parses scan findings and the investigate message");
+check(T.investigateMessage({ kind: "lease-without-row", id: null, path: "x.lease.json", reason: "No row." }) === "x.lease.json: No row.", "a finding without a row names its path");
+await throws(() => T.parseScan('{"error":"no TASKS.md"}'), /no TASKS.md/, "a scan error is shown");
+await throws(() => T.parseScan("not json"), /did not print JSON/, "scan output that is not JSON");
+
+// --- Done/Drop against real repos: a bare remote and a checkout ---
+const sh = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+function repo(name) {
+  const dir = join(TMP, name);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", `${dir}.git`]);
+  execFileSync("git", ["clone", "-q", `${dir}.git`, dir], { stdio: "ignore" });
+  sh(dir, "config", "user.name", "Test"); sh(dir, "config", "user.email", "test@example.invalid");
+  sh(dir, "config", "commit.gpgsign", "false");
+  sh(dir, "checkout", "-q", "-b", "main");
+  writeFileSync(join(dir, "TASKS.md"), SAMPLE);
+  writeFileSync(join(dir, "other.md"), "keep\n");
+  sh(dir, "add", "."); sh(dir, "commit", "-q", "-m", "init"); sh(dir, "push", "-q", "-u", "origin", "main");
+  return dir;
+}
+const io = (dir) => ({
+  git: async (args) => { const r = spawnSync("git", args, { cwd: dir, encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; },
+  read: async () => readFileSync(join(dir, "TASKS.md"), "utf8"),
+  write: async (text, expected) => {
+    if (readFileSync(join(dir, "TASKS.md"), "utf8") !== expected) throw new Error("stale");
+    writeFileSync(join(dir, "TASKS.md"), text);
+  },
+});
+
+{ // success: one commit, pushed, only that row changed
+  const dir = repo("ok");
+  const commit = await T.closeTask(io(dir), "t-2", "done", "2026-02-02");
+  const remote = sh(`${dir}.git`, "log", "-1", "--format=%H %s", "main").trim();
+  check(remote === `${commit} tasks: t-2 done`, "commits 'tasks: <id> done' and pushes it");
+  check(sh(dir, "show", "--name-only", "--format=", "HEAD").trim() === "TASKS.md", "the commit holds TASKS.md only");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === T.setStatus(SAMPLE, "t-2", "done", "2026-02-02"), "the file holds the one-row edit");
+}
+{ // pulls with rebase first: a change on the remote is kept
+  const dir = repo("rebase");
+  const other = join(TMP, "rebase-other");
+  execFileSync("git", ["clone", "-q", `${dir}.git`, other], { stdio: "ignore" });
+  sh(other, "config", "user.name", "Test"); sh(other, "config", "user.email", "test@example.invalid");
+  writeFileSync(join(other, "TASKS.md"), SAMPLE.replace("| parked | t-4 | agent-a | 2026-01-04 |", "| parked | t-4 | agent-a | 2026-01-09 |"));
+  sh(other, "commit", "-q", "-am", "tasks: t-4 parked"); sh(other, "push", "-q");
+  await T.closeTask(io(dir), "t-1", "dropped", "2026-02-02");
+  const text = readFileSync(join(dir, "TASKS.md"), "utf8");
+  check(text.includes("2026-01-09") && text.includes("| dropped | t-1 |"), "pulls with rebase before the edit");
+}
+{ // push fails: TASKS.md restored, commit undone, error thrown
+  const dir = repo("pushfail");
+  writeFileSync(join(dir, "new.md"), "an agent's uncommitted work\n");
+  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
+  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
+  const head = sh(dir, "rev-parse", "HEAD").trim();
+  await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /git push/, "a failed push is reported");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE, "after a failed push TASKS.md is unchanged");
+  check(sh(dir, "rev-parse", "HEAD").trim() === head, "after a failed push the commit is undone");
+  check(sh(dir, "status", "--porcelain", "--", "TASKS.md").trim() === "", "after a failed push TASKS.md is clean in Git");
+  check(readFileSync(join(dir, "new.md"), "utf8") === "an agent's uncommitted work\n", "other files are left alone");
+}
+{ // uncommitted changes to TASKS.md: refused, nothing touched
+  const dir = repo("dirty");
+  const local = SAMPLE + "| open | t-7 | agent-c | 2026-01-07 | Local | |\n";
+  writeFileSync(join(dir, "TASKS.md"), local);
+  const head = sh(dir, "rev-parse", "HEAD").trim();
+  await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /uncommitted changes/, "refuses when TASKS.md has uncommitted changes");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === local && sh(dir, "rev-parse", "HEAD").trim() === head, "the refused write changes nothing");
+}
+{ // another tracked file has unstaged edits: pull --rebase refuses, nothing written, that file untouched
+  const dir = repo("otherdirty");
+  writeFileSync(join(dir, "other.md"), "edited by an agent\n");
+  await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /git pull --rebase/, "refuses when other tracked files have unstaged edits");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE && readFileSync(join(dir, "other.md"), "utf8") === "edited by an agent\n", "both files are left as they were");
+}
+{ // pull fails (remote gone): nothing written
+  const dir = repo("pullfail");
+  rmSync(`${dir}.git`, { recursive: true, force: true });
+  await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /git pull --rebase/, "a failed pull is reported");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE, "after a failed pull TASKS.md is unchanged");
+}
+{ // commit fails (a hook refuses): file and index restored
+  const dir = repo("commitfail");
+  writeFileSync(join(dir, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /git commit/, "a failed commit is reported");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE && sh(dir, "status", "--porcelain").trim() === "", "after a failed commit TASKS.md is unchanged");
+}
+
+console.log(failures ? `${failures} failed` : "all passed");
+process.exit(failures ? 1 : 0);
