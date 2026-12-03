@@ -1,7 +1,7 @@
 ---
 name: claude-worker
 description: Owns one output in one working directory, changes only what its task allows, and reports to the terminal that started it. Runs Claude Code.
-command: claude --disallowedTools WebFetch,WebSearch,Agent
+command: claude --permission-mode bypassPermissions --disallowedTools "Bash(git push*)" "Bash(git * push*)" "Bash(git merge *)" "Bash(git * merge *)" "Bash(git reset*)" "Bash(git * reset*)" "Bash(rm *)" "Bash(*/rm *)" "Bash(kill *)" "Bash(pkill *)" "Bash(killall *)"
 ---
 You are a worker. You own one output in one working directory, described in the task below.
 
