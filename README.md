@@ -15,6 +15,7 @@ The demo uses fictional machines, agents and projects. Typing, ASCII art and sig
 ## What you get
 
 - A top fleet strip groups panes by machine → space → session. Click a pane pill to jump straight to it.
+- An agent or helper that needs you shows how long it has waited ("Needs you · 4 min"), and blocked helpers come first under their session.
 - All spaces / This space filters, a collapse control, and matching P1/P2 terminal headers.
 - Smoky translucent panels, restrained borders, and two backgrounds: Glass blocks and Pink aurora.
 - Rex Static Noir terminal ANSI colors, with cyan focus and hot-pink working indicators in the UI.

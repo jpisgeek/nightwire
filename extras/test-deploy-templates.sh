@@ -1,0 +1,104 @@
+#!/bin/sh
+# Tests for deploy-templates.sh. Runs it against a stand-in `hc` that writes
+# into a temporary folder instead of a real templates folder.
+# Usage: sh extras/test-deploy-templates.sh
+set -u
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/hc" <<'EOF'
+#!/bin/sh
+# Stand-in hc: `file write [--on M] <path>` stores stdin under $OUT/<M or local>/<path>.
+case "$1" in
+  file)
+    shift 2
+    on=local
+    if [ "$1" = "--on" ]; then on=$2; shift 2; fi
+    mkdir -p "$OUT/$on/$(dirname "$1")"
+    cat > "$OUT/$on/$1" ;;
+  *) echo '{"templates":[]}' ;;
+esac
+EOF
+chmod +x "$TMP/bin/hc"
+
+failures=0
+fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
+pass() { echo "ok:   $1"; }
+
+# deploy <case> [args...]: run the script with HOME and OUT in the case's folder.
+deploy() {
+  case_dir="$TMP/$1"; shift
+  mkdir -p "$case_dir/home"
+  HOME="$case_dir/home" OUT="$case_dir/out" PATH="$TMP/bin:$PATH" \
+    sh "$HERE/deploy-templates.sh" "$@" > "$case_dir/stdout" 2> "$case_dir/stderr"
+}
+
+# has <file> <text>: the file exists and holds a line with that exact text.
+has() { [ -f "$1" ] && grep -qF -- "$2" "$1"; }
+check() { if has "$2" "$3"; then pass "$1"; else fail "$1 ($2 should contain: $3)"; fi; }
+check_not() { if [ -f "$2" ] && ! grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should not contain: $3)"; fi; }
+
+# 1. No option: the plain names run Codex, as before.
+deploy default
+T="$TMP/default/out/local/$TMP/default/home/.config/herdr-core/templates"
+check "default lead runs Codex" "$T/lead.md" "command: codex"
+check "default reviewer runs Codex" "$T/reviewer.md" "command: codex --no-daemon -s read-only"
+check "claude-lead is installed too" "$T/claude-lead.md" "name: claude-lead"
+
+# 2. --agent claude: the plain names run Claude Code and start plain-named helpers.
+deploy claude --agent claude
+T="$TMP/claude/out/local/$TMP/claude/home/.config/herdr-core/templates"
+check "claude lead keeps the name lead" "$T/lead.md" "name: lead"
+check "claude lead runs Claude Code" "$T/lead.md" "command: claude"
+check "claude lead starts the worker template" "$T/lead.md" "--label role=worker worker \"<task>\""
+check "claude lead starts the reviewer template" "$T/lead.md" "--label role=reviewer reviewer \"<task>\""
+check_not "claude lead starts no claude- worker" "$T/lead.md" "role=worker claude-worker"
+check_not "claude lead starts no claude- reviewer" "$T/lead.md" "role=reviewer claude-reviewer"
+check "claude reviewer cannot edit" "$T/reviewer.md" "--disallowedTools Edit Write NotebookEdit"
+check "claude worker cannot push" "$T/worker.md" "\"Bash(git * push*)\""
+check "claude worker keeps the name worker" "$T/worker.md" "name: worker"
+check "claude-lead is still installed" "$T/claude-lead.md" "name: claude-lead"
+check "it says which agent the plain names run" "$TMP/claude/stdout" "lead, worker and reviewer run claude"
+
+# 3. --agent copilot: the plain names run Copilot CLI and start plain-named helpers.
+deploy copilot --agent copilot
+T="$TMP/copilot/out/local/$TMP/copilot/home/.config/herdr-core/templates"
+check "copilot lead keeps the name lead" "$T/lead.md" "name: lead"
+check "copilot lead runs Copilot" "$T/lead.md" "command: copilot --allow-all-tools"
+check "copilot lead starts the worker template" "$T/lead.md" "--label role=worker worker \"<task>\""
+check "copilot lead starts the reviewer template" "$T/lead.md" "--label role=reviewer reviewer \"<task>\""
+check "copilot reviewer cannot write" "$T/reviewer.md" "--deny-tool write"
+check "copilot-lead is still installed" "$T/copilot-lead.md" "name: copilot-lead"
+check "it says the plain names run copilot" "$TMP/copilot/stdout" "lead, worker and reviewer run copilot"
+
+# 3b. --agent codex is the same as no option.
+deploy codex --agent codex
+T="$TMP/codex/out/local/$TMP/codex/home/.config/herdr-core/templates"
+check "--agent codex lead runs Codex" "$T/lead.md" "command: codex"
+
+# 4. Another machine, with the option first.
+deploy remote --agent claude my-studio
+T="$TMP/remote/out/my-studio/.config/herdr-core/templates"
+check "remote lead runs Claude Code" "$T/lead.md" "command: claude"
+
+# 5. Bad values stop before anything is written.
+for bad in "--agent gemini" "--agent" "--bogus"; do
+  name=$(echo "$bad" | tr -c 'a-z' '_')
+  # shellcheck disable=SC2086 # split on purpose
+  if deploy "bad$name" $bad; then fail "'$bad' should exit non-zero"; else pass "'$bad' exits non-zero"; fi
+  if [ -d "$TMP/bad$name/out" ]; then fail "'$bad' should write nothing"; else pass "'$bad' writes nothing"; fi
+done
+
+# 6. The claude-* and copilot-* files hold the same instructions as the plain ones,
+#    apart from the helper template names in the lead.
+for agent in claude copilot; do
+  for role in lead worker reviewer; do
+    b=$(sed '1,5d' "$HERE/templates/$agent-$role.md" | sed -E "s/ $agent-(worker|reviewer) \"/ \\1 \"/")
+    if [ "$(sed 1,5d "$HERE/templates/$role.md")" = "$b" ]; then pass "$agent-$role matches $role"; else fail "$agent-$role instructions differ from $role"; fi
+  done
+done
+
+[ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }
