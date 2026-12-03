@@ -194,6 +194,28 @@ const io = (dir) => ({
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === theirs, "after a stale write TASKS.md holds the other agent's edit, byte for byte");
   check(sh(dir, "rev-parse", "HEAD").trim() === head, "after a stale write nothing is committed");
 }
+{ // a rebase already in progress, conflict partly resolved: refused, rebase state, HEAD and file untouched
+  const dir = repo("midrebase");
+  sh(dir, "checkout", "-q", "-b", "side");
+  writeFileSync(join(dir, "other.md"), "side\n"); sh(dir, "commit", "-q", "-am", "side edit");
+  sh(dir, "checkout", "-q", "main");
+  writeFileSync(join(dir, "other.md"), "main\n"); sh(dir, "commit", "-q", "-am", "main edit");
+  sh(dir, "checkout", "-q", "side");
+  check(spawnSync("git", ["rebase", "main"], { cwd: dir }).status !== 0, "setup: the rebase stops on a conflict in other.md");
+  const partial = "side\nmain\n<<<<<<< still resolving\n";
+  writeFileSync(join(dir, "other.md"), partial);
+  const gitDir = join(dir, ".git");
+  const state = () => [
+    existsSync(join(gitDir, "rebase-merge")) || existsSync(join(gitDir, "rebase-apply")),
+    sh(dir, "rev-parse", "HEAD").trim(),
+    readFileSync(join(dir, "other.md"), "utf8"),
+    sh(dir, "status", "--porcelain"),
+    readFileSync(join(dir, "TASKS.md"), "utf8"),
+  ].join("\0");
+  const before = state();
+  await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /rebase is in progress/, "refuses while a rebase is in progress");
+  check(state() === before, "the rebase, HEAD, the partly resolved file and TASKS.md are exactly as they were");
+}
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

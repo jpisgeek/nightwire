@@ -118,8 +118,9 @@ export function gitError(res, what) {
 // { code, stdout, stderr } in the exchange checkout; read() resolves to
 // TASKS.md's text; write(text, expected) replaces it; exists(path) resolves
 // to whether that path exists.
-// 1. refuse if TASKS.md has uncommitted changes;
-// 2. git pull --rebase; if it fails, abort a rebase it left in progress;
+// 1. refuse if TASKS.md has uncommitted changes, or if a rebase is already
+//    in progress (that rebase, and any conflict work in it, is left alone);
+// 2. git pull --rebase; if it fails, abort the rebase that pull started;
 // 3. change that one row; commit only TASKS.md as "tasks: <id> <status>";
 // 4. git push to the branch's existing upstream.
 // On any failure the commit is undone and TASKS.md put back, if it still
@@ -133,11 +134,15 @@ export async function closeTask(io, id, status, date = today()) {
   };
   const dirty = await git(["status", "--porcelain", "--", TASKS_FILE], "git status");
   if (dirty.trim()) throw new Error(`${TASKS_FILE} has uncommitted changes; commit or discard them first`);
+  // A rebase someone else started, perhaps with conflicts half resolved, is
+  // theirs to finish or abort: refuse, and leave it exactly as it is.
+  if (await rebasing(io)) throw new Error("A rebase is in progress in the exchange checkout; finish or abort it first");
   try {
     await git(["pull", "--rebase"], "git pull --rebase");
   } catch (err) {
     // A conflicting rebase stops midway, with conflict markers in the files and
-    // HEAD detached. Abort it, so HEAD and TASKS.md are as they were.
+    // HEAD detached. No rebase was in progress before the pull, so this one is
+    // ours: abort it, so HEAD and TASKS.md are as they were.
     if (await rebasing(io)) await io.git(["rebase", "--abort"]).catch(() => null);
     throw err;
   }
