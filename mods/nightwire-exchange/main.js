@@ -228,9 +228,15 @@ export default class Exchange extends View {
     });
   }
 
-  git(args) {
+  // Git in the exchange checkout, here or on its machine. `env` is added with
+  // env(1); `input` goes to stdin through sh, as an argument: neither is ever
+  // part of a shell script, so task text is not interpreted.
+  git(args, { input, env } = {}) {
     const { machine, dir } = this.config;
-    return exec("git", ["-C", dir, "--no-optional-locks", ...args], { on: machine, timeout: 15000 });
+    let argv = ["git", "-C", dir, "--no-optional-locks", ...args];
+    if (env) argv = ["env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...argv];
+    if (input != null) argv = ["sh", "-c", 'input=$1; shift; printf "%s" "$input" | "$@"', "sh", String(input), ...argv];
+    return exec(argv[0], argv.slice(1), { on: machine, timeout: 15000 });
   }
 
   // Modification times of uncommitted files (Git has none for them). GNU stat
@@ -362,7 +368,11 @@ export default class Exchange extends View {
     cx.spawn(async (cx) => {
       const { machine } = this.config;
       const io = {
-        git: (args) => this.git(args), read: () => this.readTasks(), write: (text, expected) => this.writeTasks(text, expected),
+        git: (args, opts) => this.git(args, opts), read: () => this.readTasks(), write: (text, expected) => this.writeTasks(text, expected),
+        remove: async (path) => {
+          const res = await exec("rm", ["-f", "--", path], { on: machine, timeout: 15000 });
+          if (res.code !== 0) throw new Error(`rm ${path} failed`);
+        },
         // test -e: 0 exists, 1 does not; anything else (an error, a timeout)
         // rejects, so the rebase check refuses instead of guessing.
         exists: async (path) => {

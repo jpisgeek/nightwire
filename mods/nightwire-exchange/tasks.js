@@ -114,27 +114,37 @@ export function gitError(res, what) {
   return lines.find((l) => /^(error:|fatal:|CONFLICT)/.test(l)) ?? lines.filter((l) => l).at(-1) ?? `${what} failed`;
 }
 
-// Done or Drop, end to end. `io` does the work: git(args) resolves to
-// { code, stdout, stderr } in the exchange checkout; read() resolves to
-// TASKS.md's text; write(text, expected) replaces it; exists(path) resolves
-// to whether that path exists, and rejects if it cannot tell.
+// Done or Drop, end to end. `io` does the work: git(args, { input, env })
+// resolves to { code, stdout, stderr } in the exchange checkout, with `input`
+// as stdin and `env` added to the environment; read() resolves to TASKS.md's
+// text; write(text, expected) replaces it only if it still holds `expected`;
+// exists(path) resolves to whether that path exists, and rejects if it cannot
+// tell; remove(path) deletes a file.
 // 1. refuse if TASKS.md has uncommitted changes, or if a rebase is already
 //    in progress or the check for one fails (any rebase is left alone);
 // 2. git pull --rebase; if it fails, abort the rebase that pull started;
-// 3. change that one row; commit only TASKS.md as "tasks: <id> <status>";
-// 4. git push to the branch's existing upstream.
-// On any failure the commit is undone (HEAD moved back to its own parent in
-// one compare-and-swap, only if HEAD is still that commit, so commits made by
-// others in between stay) and TASKS.md put back, if it still holds what this
-// wrote (a write refused as stale leaves the other agent's edit alone), and
-// the error is thrown. If HEAD is no longer that commit, history and TASKS.md
-// are left alone and the error says so. Resolves to the new commit's id.
+// 3. read HEAD once, as `old`, and make the task commit with plumbing, without
+//    touching HEAD or the shared index: the edited TASKS.md as a blob, a tree
+//    that is old's tree with only TASKS.md replaced (built in a temporary
+//    index inside the Git folder, then removed), and commit-tree on old. The
+//    commit's id is the one commit-tree printed; HEAD is never reread for it;
+// 4. attach it with update-ref HEAD <commit> <old>, a compare-and-swap: if
+//    HEAD has moved, refuse with nothing changed;
+// 5. write TASKS.md (only if it still holds what was read) and its index
+//    entry; nothing else in the checkout or the index is touched;
+// 6. push exactly that commit to the branch's upstream: <remote> <commit>:<ref>.
+// On a failure after step 4, HEAD goes back to old with update-ref HEAD <old>
+// <commit>, again a compare-and-swap; TASKS.md and its index entry are put
+// back only if they still hold what this wrote. If HEAD is no longer the task
+// commit, history and TASKS.md are left alone and the error says so.
+// Resolves to the new commit's id.
 export async function closeTask(io, id, status, date = today()) {
-  const git = async (args, what) => {
-    const res = await io.git(args).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
-    if (res.code !== 0) throw new Error(`${what}: ${gitError(res, what)}`);
+  const git = async (args, what, opts) => {
+    const res = await Promise.resolve().then(() => io.git(args, opts)).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+    if (res?.code !== 0) throw new Error(`${what}: ${gitError(res ?? {}, what)}`);
     return String(res.stdout ?? "");
   };
+  const out = (args, opts) => git(args, args[0], opts).then((s) => s.trim(), () => null);
   const dirty = await git(["status", "--porcelain", "--", TASKS_FILE], "git status");
   if (dirty.trim()) throw new Error(`${TASKS_FILE} has uncommitted changes; commit or discard them first`);
   // A rebase someone else started, perhaps with conflicts half resolved, is
@@ -154,48 +164,71 @@ export async function closeTask(io, id, status, date = today()) {
     throw err;
   }
 
+  // HEAD, read once; the branch it is on and that branch's upstream.
+  const old = (await git(["rev-parse", "--verify", "HEAD^{commit}"], "git rev-parse")).trim();
+  const branch = (await git(["symbolic-ref", "-q", "HEAD"], "git symbolic-ref")).trim();
+  const [remote, remoteRef] = (await git(["for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", branch], "git for-each-ref"))
+    .replace(/\n$/, "").split("\0");
+  if (!remote || !remoteRef) throw new Error(`${branch.replace(/^refs\/heads\//, "")} has no upstream branch to push to`);
+  // TASKS.md's path from the top of the repository, its mode and blob in old.
+  const full = (await git(["rev-parse", "--show-prefix"], "git rev-parse")).trim() + TASKS_FILE;
+  const entry = /^(\d+) blob ([0-9a-f]+)\t/.exec(await git(["ls-tree", "--full-tree", old, "--", full], "git ls-tree"));
+  if (!entry) throw new Error(`${TASKS_FILE} is not committed`);
+  const [, mode, oldBlob] = entry;
+
   const before = await io.read();
   if (before == null) throw new Error(`No ${TASKS_FILE} in the exchange`);
   const after = setStatus(before, id, status, date); // throws before anything is written
-  let commit = null;
-  let wrote = false;
+  const hash = async (text, write) =>
+    (await git(["hash-object", ...(write ? ["-w"] : []), "--stdin", `--path=${TASKS_FILE}`], "git hash-object", { input: text })).trim();
+  // The commit is built on old's TASKS.md, so the file must hold just that.
+  if ((await hash(before, false)) !== oldBlob) throw new Error(`${TASKS_FILE} differs from the last commit; nothing changed`);
+
+  // The task commit, made without touching HEAD, the shared index or the files.
+  const blob = await hash(after, true);
+  const index = (await git(["rev-parse", "--path-format=absolute", "--git-path",
+    `nightwire-tasks-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}.index`], "git rev-parse")).trim();
+  let tree;
+  try {
+    const env = { GIT_INDEX_FILE: index };
+    await git(["read-tree", old], "git read-tree", { env });
+    await git(["update-index", "--cacheinfo", `${mode},${blob},${full}`], "git update-index", { env });
+    tree = (await git(["write-tree"], "git write-tree", { env })).trim();
+  } finally {
+    await Promise.resolve().then(() => io.remove(index)).catch(() => null);
+  }
+  const commit = (await git(["commit-tree", tree, "-p", old, "-m", `tasks: ${id} ${status}`], "git commit-tree")).trim();
+  if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error("git commit-tree: printed no commit id");
+
+  // Attach it, only if HEAD is still old.
+  const attach = await Promise.resolve().then(() => io.git(["update-ref", "-m", `tasks: ${id} ${status}`, "HEAD", commit, old])).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+  if (attach?.code !== 0) throw new Error(`Could not attach the task commit (${gitError(attach ?? {}, "git update-ref")}); nothing changed`);
+
+  let wroteFile = false, wroteIndex = false;
   try {
     await io.write(after, before);
-    wrote = true;
-    await git(["add", "--", TASKS_FILE], "git add");
-    await git(["commit", "-m", `tasks: ${id} ${status}`, "--", TASKS_FILE], "git commit");
-    commit = (await git(["rev-parse", "HEAD"], "git rev-parse")).trim();
-    await git(["push"], "git push");
+    wroteFile = true;
+    await git(["update-index", "--cacheinfo", `${mode},${blob},${full}`], "git update-index");
+    wroteIndex = true;
+    await git(["push", remote, `${commit}:${remoteRef}`], "git push");
     return commit;
   } catch (err) {
-    // Undo only what this did: its own commit, and TASKS.md.
-    // If the write itself was refused (another agent changed TASKS.md since the
-    // read), this wrote nothing, and the file holds that agent's edit: leave it.
-    if (!wrote) throw err;
-    if (commit) {
-      // Move HEAD back to the commit's own parent, not to HEAD as it was
-      // before: another agent may have committed in between, and that commit
-      // stays. update-ref with the old value is a compare-and-swap: it moves
-      // HEAD (its branch) only if HEAD is still our commit, and leaves the index
-      // and files alone, as reset --soft would. If it refuses, or the parent
-      // can't be found, leave the history and TASKS.md alone and say so.
-      const out = async (args) => {
-        const res = await io.git(args).catch(() => null);
-        return res?.code === 0 ? String(res.stdout ?? "").trim() : null;
-      };
-      const short = commit.slice(0, 7);
-      const leftInPlace = (why) => new Error(`${err?.message ?? err}; the commit ${short} was left in place (${why})`, { cause: err });
-      const parent = await out(["rev-parse", "--verify", `${commit}^`]);
-      if (!parent) throw leftInPlace("could not find its parent");
-      if ((await out(["update-ref", "-m", `tasks: undo ${id} ${status}`, "HEAD", parent, commit])) == null) {
-        const head = await out(["rev-parse", "--verify", "HEAD"]);
-        throw leftInPlace(head === commit ? "could not move HEAD back to its parent" : "HEAD is no longer that commit");
-      }
+    // Undo only what this did. HEAD goes back to old only if it is still the
+    // task commit; if not, a commit has landed on top of it: leave history,
+    // the index and TASKS.md alone, and say so.
+    const leftInPlace = (why) => new Error(`${err?.message ?? err}; the commit ${commit.slice(0, 7)} was left in place (${why})`, { cause: err });
+    if ((await out(["update-ref", "-m", `tasks: undo ${id} ${status}`, "HEAD", old, commit])) == null) {
+      const head = await out(["rev-parse", "--verify", "HEAD"]);
+      throw leftInPlace(head === commit ? "could not move HEAD back to its parent" : "HEAD is no longer that commit");
     }
-    await io.git(["reset", "-q", "--", TASKS_FILE]).catch(() => null);
-    // Put the file back only if it still holds what this wrote.
-    const now = await Promise.resolve(io.read()).catch(() => null);
-    if (now === after) await Promise.resolve(io.write(before, after)).catch(() => null);
+    // TASKS.md's index entry and file, each only if it still holds what this wrote.
+    if (wroteIndex && (await out(["rev-parse", "--verify", "-q", `:${full}`])) === blob) {
+      await out(["update-index", "--cacheinfo", `${mode},${oldBlob},${full}`]);
+    }
+    if (wroteFile) {
+      const now = await Promise.resolve().then(() => io.read()).catch(() => null);
+      if (now === after) await Promise.resolve().then(() => io.write(before, after)).catch(() => null);
+    }
     throw err;
   }
 }

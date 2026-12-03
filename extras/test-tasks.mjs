@@ -3,7 +3,7 @@
 // a temporary folder, including the failure paths.
 // Usage: node extras/test-tasks.mjs
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,22 +100,43 @@ function repo(name) {
   return dir;
 }
 const io = (dir) => ({
-  git: async (args) => { const r = spawnSync("git", args, { cwd: dir, encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; },
+  git: async (args, { input, env } = {}) => {
+    const r = spawnSync("git", args, { cwd: dir, encoding: "utf8", input, env: env ? { ...process.env, ...env } : process.env });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  },
   read: async () => readFileSync(join(dir, "TASKS.md"), "utf8"),
   write: async (text, expected) => {
     if (readFileSync(join(dir, "TASKS.md"), "utf8") !== expected) throw new Error("stale");
     writeFileSync(join(dir, "TASKS.md"), text);
   },
   exists: async (path) => existsSync(path),
+  remove: async (path) => rmSync(path, { force: true }),
 });
+const leftovers = (dir) => readdirSync(join(dir, ".git")).filter((f) => f.startsWith("nightwire-tasks-"));
+const rejectPushes = (dir) => {
+  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
+  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
+};
+const commitOther = (dir, text) => {
+  writeFileSync(join(dir, "other.md"), text);
+  sh(dir, "commit", "-q", "-m", "another agent's commit", "--", "other.md");
+  return sh(dir, "rev-parse", "HEAD").trim();
+};
 
 { // success: one commit, pushed, only that row changed
   const dir = repo("ok");
+  writeFileSync(join(dir, "new.md"), "an agent's uncommitted work\n");
+  const start = sh(dir, "rev-parse", "HEAD").trim();
   const commit = await T.closeTask(io(dir), "t-2", "done", "2026-02-02");
   const remote = sh(`${dir}.git`, "log", "-1", "--format=%H %s", "main").trim();
   check(remote === `${commit} tasks: t-2 done`, "commits 'tasks: <id> done' and pushes it");
+  check(sh(dir, "rev-parse", "HEAD").trim() === commit && sh(dir, "rev-parse", "HEAD^").trim() === start, "HEAD is the task commit, on the old HEAD");
   check(sh(dir, "show", "--name-only", "--format=", "HEAD").trim() === "TASKS.md", "the commit holds TASKS.md only");
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === T.setStatus(SAMPLE, "t-2", "done", "2026-02-02"), "the file holds the one-row edit");
+  check(sh(dir, "status", "--porcelain").trim() === "?? new.md", "TASKS.md is clean in the index; other files are left alone");
+  check(sh(dir, "rev-parse", "origin/main").trim() === commit, "the upstream's tracking branch is the task commit");
+  check(sh(dir, "log", "-1", "--format=%an <%ae>|%cn <%ce>").trim() === "Test <test@example.invalid>|Test <test@example.invalid>", "the commit takes its identity from Git's config");
+  check(leftovers(dir).length === 0, "the temporary index is removed");
 }
 { // pulls with rebase first: a change on the remote is kept
   const dir = repo("rebase");
@@ -131,71 +152,73 @@ const io = (dir) => ({
 { // push fails: TASKS.md restored, commit undone, error thrown
   const dir = repo("pushfail");
   writeFileSync(join(dir, "new.md"), "an agent's uncommitted work\n");
-  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
-  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
+  rejectPushes(dir);
   const head = sh(dir, "rev-parse", "HEAD").trim();
   await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /git push/, "a failed push is reported");
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE, "after a failed push TASKS.md is unchanged");
   check(sh(dir, "rev-parse", "HEAD").trim() === head, "after a failed push the commit is undone");
   check(sh(dir, "status", "--porcelain", "--", "TASKS.md").trim() === "", "after a failed push TASKS.md is clean in Git");
   check(readFileSync(join(dir, "new.md"), "utf8") === "an agent's uncommitted work\n", "other files are left alone");
+  check(leftovers(dir).length === 0, "after a failed push no temporary index is left");
 }
-{ // another agent commits between the read and the task commit, then the push fails: only the task commit is undone
+{ // HEAD moves after it is read and before the task commit is attached: refused, nothing changed, nothing pushed
   const dir = repo("between");
-  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
-  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
   const start = sh(dir, "rev-parse", "HEAD").trim();
   const base = io(dir);
   let theirs = null;
-  const racing = { ...base, write: async (text, expected) => {
-    if (!theirs) {
-      writeFileSync(join(dir, "other.md"), "committed by another agent\n");
-      sh(dir, "commit", "-q", "-m", "another agent's commit", "--", "other.md");
-      theirs = sh(dir, "rev-parse", "HEAD").trim();
-    }
-    return base.write(text, expected);
-  } };
-  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push/, "a failed push after another agent's commit is reported");
-  check(sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "rev-parse", "HEAD^").trim() === start, "the other agent's commit is still on the branch, and only the task commit is gone");
+  const ran = [];
+  const racing = { ...base,
+    git: async (args, opts) => { ran.push(args[0]); return base.git(args, opts); },
+    read: async () => { if (!theirs) theirs = commitOther(dir, "committed by another agent\n"); return base.read(); },
+  };
+  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /Could not attach the task commit.*nothing changed/, "when HEAD moves before the attach, it is refused");
+  check(!ran.includes("push"), "nothing is pushed");
+  check(sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "rev-parse", "HEAD^").trim() === start, "the other agent's commit is HEAD, on the old HEAD; no task commit is on the branch");
   check(sh(dir, "show", "HEAD:other.md") === "committed by another agent\n" && sh(dir, "status", "--porcelain").trim() === "", "its file is committed, not just staged, and the checkout is clean");
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE, "TASKS.md is as it was");
 }
-{ // another agent commits on top of the task commit, then the push fails: history and TASKS.md left alone, error says so
-  const dir = repo("ontop");
-  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
-  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
+{ // Codex's case: another agent commits right after the task commit is attached, then the push fails
+  const dir = repo("afterattach");
+  rejectPushes(dir);
   const base = io(dir);
   let theirs = null;
-  const racing = { ...base, git: async (args) => {
-    if (args[0] === "push" && !theirs) {
-      writeFileSync(join(dir, "other.md"), "committed on top by another agent\n");
-      sh(dir, "commit", "-q", "-m", "another agent's commit", "--", "other.md");
-      theirs = sh(dir, "rev-parse", "HEAD").trim();
-    }
-    return base.git(args);
+  const racing = { ...base, git: async (args, opts) => {
+    const res = await base.git(args, opts);
+    if (!theirs && sh(dir, "log", "-1", "--format=%s").trim() === "tasks: t-2 done") theirs = commitOther(dir, "committed right after the task commit\n");
+    return res;
+  } };
+  await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push.*left in place \(HEAD is no longer that commit\)/, "a commit right after the attach, then a failed push: the task commit is left in place and the error says so");
+  check(theirs && sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "log", "-1", "--format=%s", "HEAD^").trim() === "tasks: t-2 done", "the other agent's commit survives, on top of the task commit");
+  check(sh(dir, "show", "HEAD:other.md") === "committed right after the task commit\n", "its file is committed");
+  check(sh(dir, "status", "--porcelain").trim() === "", "nothing is left staged and TASKS.md is not dirty");
+}
+{ // another agent commits on top of the task commit, then the push fails: history and TASKS.md left alone, error says so
+  const dir = repo("ontop");
+  rejectPushes(dir);
+  const base = io(dir);
+  let theirs = null;
+  const racing = { ...base, git: async (args, opts) => {
+    if (args[0] === "push" && !theirs) theirs = commitOther(dir, "committed on top by another agent\n");
+    return base.git(args, opts);
   } };
   await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push.*left in place \(HEAD is no longer that commit\)/, "when HEAD is no longer the task commit, the error says it was left in place");
   check(sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "log", "-1", "--format=%s", "HEAD^").trim() === "tasks: t-2 done", "both commits stay in history");
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === T.setStatus(SAMPLE, "t-2", "done", "2026-02-02") && sh(dir, "status", "--porcelain").trim() === "", "TASKS.md is not reverted under the newer commit; the checkout is clean");
 }
-{ // HEAD changes just before the swap (after any check could pass): update-ref refuses, history and TASKS.md left alone
+{ // HEAD changes just before the rollback's swap: update-ref refuses, history and TASKS.md left alone
   const dir = repo("swap");
-  sh(`${dir}.git`, "config", "receive.denyCurrentBranch", "refuse");
-  writeFileSync(join(`${dir}.git`, "hooks", "pre-receive"), "#!/bin/sh\necho rejected by test >&2\nexit 1\n", { mode: 0o755 });
+  rejectPushes(dir);
   const base = io(dir);
-  let theirs = null, swapped = false;
-  const racing = { ...base, git: async (args) => {
-    if (args[0] === "update-ref" && !theirs) {
-      writeFileSync(join(dir, "other.md"), "committed just before the swap\n");
-      sh(dir, "commit", "-q", "-m", "another agent's commit", "--", "other.md");
-      theirs = sh(dir, "rev-parse", "HEAD").trim();
-    }
-    const res = await base.git(args);
-    if (args[0] === "update-ref") swapped = res.code === 0;
+  let theirs = null, swaps = 0, swapped = null;
+  const racing = { ...base, git: async (args, opts) => {
+    const rollback = args[0] === "update-ref" && ++swaps === 2;
+    if (rollback) theirs = commitOther(dir, "committed just before the swap\n");
+    const res = await base.git(args, opts);
+    if (rollback) swapped = res.code === 0;
     return res;
   } };
   await throws(() => T.closeTask(racing, "t-2", "done", "2026-02-02"), /git push.*left in place \(HEAD is no longer that commit\)/, "when HEAD changes just before the swap, update-ref refuses and the error says so");
-  check(theirs && !swapped, "the compare-and-swap ran and refused");
+  check(theirs && swapped === false, "the compare-and-swap ran and refused");
   check(sh(dir, "rev-parse", "HEAD").trim() === theirs && sh(dir, "log", "-1", "--format=%s", "HEAD^").trim() === "tasks: t-2 done", "both commits stay in history");
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === T.setStatus(SAMPLE, "t-2", "done", "2026-02-02") && sh(dir, "status", "--porcelain").trim() === "", "TASKS.md is left alone; the checkout is clean");
 }
@@ -238,10 +261,14 @@ const io = (dir) => ({
   check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE, "after a failed pull TASKS.md is unchanged");
 }
 { // commit fails (a hook refuses): file and index restored
+  // commit-tree runs no hooks, so the failure is injected.
   const dir = repo("commitfail");
-  writeFileSync(join(dir, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
-  await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /git commit/, "a failed commit is reported");
-  check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE && sh(dir, "status", "--porcelain").trim() === "", "after a failed commit TASKS.md is unchanged");
+  const base = io(dir);
+  const head = sh(dir, "rev-parse", "HEAD").trim();
+  const failing = { ...base, git: async (args, opts) => args[0] === "commit-tree" ? { code: 128, stdout: "", stderr: "fatal: test failure" } : base.git(args, opts) };
+  await throws(() => T.closeTask(failing, "t-2", "done", "2026-02-02"), /git commit-tree/, "a failed commit is reported");
+  check(readFileSync(join(dir, "TASKS.md"), "utf8") === SAMPLE && sh(dir, "status", "--porcelain").trim() === "" && sh(dir, "rev-parse", "HEAD").trim() === head, "after a failed commit TASKS.md, the index and HEAD are unchanged");
+  check(leftovers(dir).length === 0, "after a failed commit no temporary index is left");
 }
 { // another agent edits TASKS.md between the read and the write: the stale write is refused, their edit kept
   const dir = repo("stale");
@@ -297,9 +324,9 @@ const io = (dir) => ({
   check(state() === before, "the rebase-apply, HEAD, the partly resolved file and TASKS.md are exactly as they were");
 }
 for (const [name, broken] of [ // the rebase check itself fails: refused, nothing pulled or written
-  ["rev-parse fails", (base, ran) => ({ ...base, git: async (args) => { ran.push(args[0]); return args.includes("--git-path") ? { code: 128, stdout: "", stderr: "fatal: test failure" } : base.git(args); } })],
-  ["exists errors", (base, ran) => ({ ...base, git: async (args) => { ran.push(args[0]); return base.git(args); }, exists: async () => { throw new Error("timed out"); } })],
-  ["exists unclear", (base, ran) => ({ ...base, git: async (args) => { ran.push(args[0]); return base.git(args); }, exists: async () => undefined })],
+  ["rev-parse fails", (base, ran) => ({ ...base, git: async (args, opts) => { ran.push(args[0]); return args.includes("--git-path") ? { code: 128, stdout: "", stderr: "fatal: test failure" } : base.git(args, opts); } })],
+  ["exists errors", (base, ran) => ({ ...base, git: async (args, opts) => { ran.push(args[0]); return base.git(args, opts); }, exists: async () => { throw new Error("timed out"); } })],
+  ["exists unclear", (base, ran) => ({ ...base, git: async (args, opts) => { ran.push(args[0]); return base.git(args, opts); }, exists: async () => undefined })],
 ]) {
   const dir = repo(`checkfail-${name.replace(/ /g, "-")}`);
   const head = sh(dir, "rev-parse", "HEAD").trim();
