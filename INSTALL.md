@@ -124,7 +124,9 @@ sh extras/deploy-templates.sh my-studio   # another machine (macOS or Linux)
 Then `hc run --bg --name review --label role=reviewer reviewer "<task>"`
 starts a reviewer with its instructions. The lead template opens with a
 six-step routine that puts the record-keeping first and ends each helper
-when its part is done (a worker stays until its worktree is merged); change it in
+when its part is done (a worker stays until its worktree is merged). It also
+says which exchange paths to write, so its records show in the Exchange panel.
+Change it in
 `extras/templates/lead.md` to fit your exchange. Running the script again
 replaces the installed templates with the current ones. The fleet strip shows sub-agents
 under the session that started them, with their `role` label. The templates
