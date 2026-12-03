@@ -18,7 +18,7 @@ Nightwire is a dark desktop layout for [Herdr](https://herdr.dev). The Fleet str
 | --- | --- |
 | **What needs me?** | Blocked helpers surface first within their session. “Needs you · 4 min” shows how long one has been waiting. |
 | **Where is that agent running?** | Fleet shows the machine, space, and session. Click its pill to jump to the pane, or switch to **This space** to narrow the view. |
-| **Where did the handoff stop?** | The optional Exchange panel shows open handoffs, verdicts, and uncommitted records from the Git checkout the agents use. |
+| **Where did the handoff stop?** | The optional Exchange panel shows open handoffs, verdicts, uncommitted records, and open tasks from the Git checkout the agents use. |
 
 <details>
 <summary>Watch the short layout demo</summary>
@@ -50,7 +50,7 @@ I wanted to be able to step away from an agent session and come back knowing wha
 3. **Ask for a fresh review.** A separate reviewer checks that commit and records a verdict.
 4. **Wait for the operator.** A passing verdict isn't permission to merge, push, or deploy. Record the approval and close out the handoff.
 
-Start with the [Exchange panel setup](INSTALL.md#exchange-panel-optional), then add [the role templates](INSTALL.md#role-templates-optional) on machines that start helpers. Codex is the default. Claude Code and GitHub Copilot CLI have named templates, and each needs its own installed CLI and sign-in. The Exchange panel reads the checkout without writing or pushing. If you need an enforced read-only review, keep the Codex reviewer; the other templates use tool rules rather than the same sandbox.
+Start with the [Exchange panel setup](INSTALL.md#exchange-panel-optional), then add [the role templates](INSTALL.md#role-templates-optional) on machines that start helpers. Codex is the default. Claude Code and GitHub Copilot CLI have named templates, and each needs its own installed CLI and sign-in. The Exchange panel reads the checkout without writing or pushing. The one exception is closing a task in the exchange's `TASKS.md` when you click Done or Drop twice: that pushes one commit to the exchange's remote, and your checkout picks it up on its next pull. If you need an enforced read-only review, keep the Codex reviewer; the other templates use tool rules rather than the same sandbox.
 
 ## Feedback
 

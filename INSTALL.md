@@ -85,7 +85,7 @@ count under the header. Next to that count it shows whether the branch has an
 upstream and how far it is ahead or behind as of the last fetch (`local only`
 when there is none). It runs `git` (ls-files, status, log, grep, show), plus
 `stat` for the times of uncommitted files and `cat` to show one. It never
-writes, fetches or pushes.
+writes, fetches or pushes, except through the optional Tasks section below.
 
 It stays out of sight until you point it at a repo. Create
 `~/.config/herdr-app/nightwire-exchange.json`:
@@ -109,6 +109,58 @@ workspaces/<id>/out/<project>/...verdict... or ...review...
 A handoff is open with only `syn.md`, claimed with `syn-ack.md`, and closed
 with `ack.md`. A verdict's text comes from a `verdict:` frontmatter line or
 its first line containing PASS or FAIL.
+
+### Tasks (optional)
+
+The Exchange panel can also list the exchange's `TASKS.md` and close tasks
+in it. It stays off until you add `tasks` to the same file:
+
+```json
+{ "machine": "my-studio", "path": "git/agent-exchange", "tasks": { "lead": "t12" } }
+```
+
+`TASKS.md` holds Markdown tables with this header, one row per task:
+
+```text
+| status | id | owner | updated | title | links |
+```
+
+`status` is `open`, `doing`, `waiting-<name>`, `parked`, `done` or
+`dropped`; `updated` is a UTC date (`YYYY-MM-DD`); `links` are
+comma-separated; `\|` is a pipe inside a cell. The section groups rows as
+Waiting on you (any `waiting-*` status, with its count as a badge; set
+`"waiting": "waiting-<name>"` to pick one), Doing, Open and Parked. Done and
+dropped rows are hidden. Clicking a row opens its first link: a URL in your
+browser, a path or commit under the row. A row with no link shows
+`TASKS.md` from that row on.
+
+**Done** and **Drop** each need a second click within four seconds. Closing
+a task pushes one commit to the exchange's remote, and your checkout picks it
+up on its next pull. The panel fetches the branch's upstream, takes
+`TASKS.md` from the fetched tip (not from your working file), changes that
+row's status and updated date and nothing else, and makes the commit
+`tasks: <id> done` or `tasks: <id> dropped` on that tip with Git's plumbing,
+using your Git identity. It pushes that commit with
+`--force-with-lease`, so if anyone pushed in the meantime the remote refuses
+and the panel says `TASKS.md changed on the remote; refresh and try again`.
+Your checkout's HEAD, index, files, branch and any rebase in progress are
+left as they are; until you pull, the row shows "closed on remote; pull to
+update". It refuses while HEAD is not on a branch (during a rebase, for
+example), when the branch has no remote upstream, or when the row is not in
+the remote's `TASKS.md`; in each case nothing changes. The push, and the
+fetch before it, are the only writes the panel makes.
+
+**Scan** runs the exchange's own `bin/tasks-scan --exchange <path>`, a read-only check that
+prints JSON findings (`{"findings": [{"kind", "id", "owner", "reason",
+"path"}], "skipped": [...]}`), and lists them, with any checks it skipped on
+one line. **Go investigate** on a finding, after a second
+click, sends one `hc send <lead> "<id>: <reason>"` to the `lead` address;
+without `lead` the button isn't shown. It starts no agents.
+
+Tasks is a section of the Exchange panel rather than a mod of its own, so it
+shares the panel's settings file, machine and switch. The row logic is in
+`mods/nightwire-exchange/tasks.js`; `node extras/test-tasks.mjs` tests it
+against throwaway Git repos.
 
 ## Role templates (optional)
 
@@ -163,6 +215,20 @@ Each Claude Code rule has a second form, such as `git * push*`, because
 `Bash(git push*)` alone does not match `git -C <path> push`. Copilot's deny
 rules match that form already. These are rules, not a sandbox: a worker can
 still change files outside its worktree. Use Codex where you need a sandbox.
+
+One Herdr space per project, with its lead in its own tab. Start the lead
+from inside the project's space, in the project's repo or a worktree, never
+in the exchange: agents reach exchange records by path. If you started it
+outside Herdr, give it a tab and name the tab `lead · <task>`:
+
+```sh
+herdr-app do terminal.keep '{"terminal":"<t>","place":"tab"}'
+```
+
+The lead's helpers don't get tabs or panes of their own. They are listed
+under the lead as "Helpers of …", which is also how the phone app shows them,
+named `<role>-<what>` with `-r<n>` for review rounds, such as
+`review-panel-r1`.
 
 Known limits:
 - Copilot can drop a helper's first message. The lead checks each new helper
