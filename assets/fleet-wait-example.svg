@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="206" viewBox="0 0 1040 206" role="img" aria-labelledby="title desc">
+  <title id="title">A blocked reviewer at the front of a Nightwire session</title>
+  <desc id="desc">An illustrated Fleet strip for a fictional machine. The reviewer needs attention and has been waiting four minutes; a worker is still working.</desc>
+  <rect width="1040" height="206" rx="18" fill="#101117"/>
+  <rect x="16" y="16" width="1008" height="174" rx="12" fill="#181a21" stroke="#41424f"/>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace">
+    <text x="40" y="53" fill="#6ff4e1" font-size="18" font-weight="700">FLEET</text>
+    <text x="125" y="53" fill="#c5c1cd" font-size="18">build-box / sample project / release-check</text>
+    <rect x="39" y="76" width="498" height="90" rx="10" fill="#301d30" stroke="#d96caa"/>
+    <circle cx="61" cy="104" r="5" fill="#f88ecb"/>
+    <text x="77" y="110" fill="#f4eef5" font-size="20" font-weight="700">reviewer</text>
+    <text x="60" y="143" fill="#f8acd9" font-size="21" font-weight="700">Needs you · 4 min</text>
+    <rect x="554" y="76" width="447" height="90" rx="10" fill="#20262e" stroke="#484955"/>
+    <circle cx="576" cy="104" r="5" fill="#70e8d7"/>
+    <text x="592" y="110" fill="#f4eef5" font-size="20" font-weight="700">worker</text>
+    <text x="575" y="143" fill="#97f3e3" font-size="21">working</text>
+  </g>
+</svg>

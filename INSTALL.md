@@ -112,8 +112,8 @@ its first line containing PASS or FAIL.
 
 ## Role templates (optional)
 
-`extras/templates` holds three herdr-core templates, `lead`, `worker` and
-`reviewer`, that follow the same exchange workflow. Install them on each
+`extras/templates` holds `lead`, `worker` and `reviewer` roles for Codex, Claude
+Code and Copilot CLI. The roles follow the same exchange workflow. Install them on each
 machine whose agents start helpers:
 
 ```sh
@@ -131,8 +131,7 @@ Change it in
 replaces the installed templates with the current ones. The fleet strip shows sub-agents
 under the session that started them, with their `role` label. A blocked one comes first and shows how
 long it has waited, such as a helper at a folder-trust prompt. The plain
-templates run Codex; to use an agent CLI other than Codex or Claude Code,
-change each file's `command:` line.
+templates run Codex by default.
 
 `claude-lead`, `claude-worker` and `claude-reviewer` are the same three roles
 run by Claude Code, and `copilot-lead`, `copilot-worker` and `copilot-reviewer`
