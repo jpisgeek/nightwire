@@ -300,8 +300,16 @@ for (const [name, args] of [["rebase-merge", ["rebase", "main"]], ["rebase-apply
   const base = io(dir);
   const timing = { ...base, git: async (args, opts) => args[0] === "push" ? { code: 1, stdout: "", stderr: "exec: timed out after 60000 ms" } : base.git(args, opts) };
   const remote = tip(dir);
+  // ... and when someone else pushed since, it can't say, so it says to refresh
+  const other = clone(dir, "notlanded-other");
+  const moving = { ...base, git: async (args, opts) => {
+    if (args[0] === "ls-remote") { writeFileSync(join(other, "other.md"), "moved\n"); sh(other, "commit", "-q", "-am", "moved"); sh(other, "push", "-q"); }
+    return timing.git(args, opts);
+  } };
+  await throws(() => T.closeTask(moving, "t-2", "done", "2026-02-02"), /the remote has moved on since, so refresh to see whether it landed/, "a remote that moved since says to refresh, not that nothing changed");
+  const moved = tip(dir);
   await throws(() => T.closeTask(timing, "t-2", "done", "2026-02-02"), /git push: exec: timed out.*the remote does not have it, so nothing changed/, "a push that did not land is reported as failed");
-  check(tip(dir) === remote, "and the remote is unchanged");
+  check(remote !== moved && tip(dir) === moved, "and the remote is unchanged");
   // ... and when ls-remote fails too, it says it could not tell
   const blind = { ...base, git: async (args, opts) => ["push", "ls-remote"].includes(args[0]) ? { code: 1, stdout: "", stderr: "fatal: unreachable" } : base.git(args, opts) };
   await throws(() => T.closeTask(blind, "t-2", "done", "2026-02-02"), /could not check whether it reached the remote/, "a push it cannot confirm says so");
@@ -322,6 +330,8 @@ check(op("windows", "https://example.com/a") === JSON.stringify({ command: "expl
 check(op("macos", "http://example.com/") === JSON.stringify({ command: "open", args: ["http://example.com/"] }), "macOS with open");
 check(op("linux", "https://example.com/") === JSON.stringify({ command: "xdg-open", args: ["https://example.com/"] }), "Linux with xdg-open");
 check(["file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "ms-settings:", "\\\\server\\share", "C:\\x.exe", "notes/a.md", ""].every((u) => T.opener("windows", u) === null), "only http and https links open");
+check(T.opener("windows", "https://x.example/a,b/,../evil.exe;x").args[0] === "https://x.example/a%2Cb/%2C../evil.exe%3Bx", "for explorer.exe, commas and semicolons are percent-encoded");
+check(T.opener("macos", "https://x.example/a,b").args[0] === "https://x.example/a,b", "elsewhere they stay");
 check(T.opener("windows", 'https://example.com/a b"&c|d^e') !== null && !/[ "]/.test(T.opener("windows", 'https://example.com/a b"&c|d^e').args[0]), "the URL is normalized: no spaces or quotes");
 
 // --- Git's shell: environment and stdin as arguments, never as script ---
@@ -340,6 +350,9 @@ check(bigRes.status === 0 && bigRes.stdout.trim() === blobOf(big), `stdin text o
 const envRes = viaShell(["git", "var", "GIT_AUTHOR_IDENT"], { env: { GIT_AUTHOR_NAME: "A $(id) `b`", GIT_AUTHOR_EMAIL: "a@example.invalid" } });
 check(envRes.stdout.startsWith("A $(id) `b` <a@example.invalid>"), "environment values are passed as they are");
 check(viaShell(["git", "rev-parse", "--verify", "no-such-ref"], {}).status !== 0, "the command's exit status comes back");
+check(T.shellArgs(["a*", "b"], { env: { X: "1" }, input: "x?" }).slice(3).every((a) => a.startsWith(" ")), "every argument after the script holds a space, so Windows quotes it");
+const argEcho = viaShell(["printf", "[%s]", " lead", "it's", "a[1]*?", "", "-n", "  two"], { env: { V: " v" } });
+check(argEcho.stdout === "[ lead][it's][a[1]*?][][-n][  two]", `arguments arrive exactly, leading spaces included (${argEcho.stdout})`);
 const inFile = join(TMP, "input-file");
 writeFileSync(inFile, nasty);
 const fileRes = viaShell(echoIn, { inputFile: inFile });

@@ -128,7 +128,7 @@ in it. It stays off until you add `tasks` to the same file:
 
 `status` is `open`, `doing`, `waiting-<name>`, `parked`, `done` or
 `dropped`; `updated` is a UTC date (`YYYY-MM-DD`); `links` are
-comma-separated; `\|` is a pipe inside a cell. The section groups rows as
+comma-separated, so write a comma inside a URL as `%2C`; `\|` is a pipe inside a cell. The section groups rows as
 Waiting on you (any `waiting-*` status, with its count as a badge; set
 `"waiting": "waiting-<name>"` to pick one), Doing, Open and Parked. Done and
 dropped rows are hidden. Clicking a row opens its first link: a URL in your
@@ -152,8 +152,9 @@ asks the remote and reports the commit as pushed if it is there. The fetch
 doesn't write `FETCH_HEAD`, so it can't disturb another agent's pull in the
 same checkout. It refuses while HEAD is not on a branch (during a rebase, for
 example), when the branch has no remote upstream, or when the row is not in
-the remote's `TASKS.md`; in each case nothing changes. The push, and the
-fetch before it, are the only writes the panel makes.
+the remote's `TASKS.md`; in each case nothing changes. Apart from
+temporary files in the Git folder, which it removes, the fetch and the push
+are the only writes the panel makes.
 
 **Scan** (macOS and Linux) runs the exchange's own `bin/tasks-scan --exchange <path>`, a read-only check that
 prints JSON findings (`{"findings": [{"kind", "id", "owner", "reason",
@@ -260,9 +261,10 @@ supported yet.
   session. Over SSH, `herdr-app check` can't open its window, so the script
   copies everything and then says the mods were not checked.
 - The Exchange panel, Tasks included, runs its non-Git commands through Git
-  for Windows' own shell, so Git's `usr\bin` doesn't need to be on `PATH`. A
+  for Windows' own shell, so Git's `usr\bin` doesn't need to be on `PATH`.
+  That needs Git 2.47 or later, which can name its shell. A
   task's URL opens through `explorer.exe`, for http and https links only.
-- Scan doesn't run on Windows. There is no `hc` command either, only
+- Scan doesn't run on Windows, so the panel doesn't offer it there. There is no `hc` command either, only
   `herdr-core`, which the role templates and `deploy-templates.sh` assume.
 
 ## Optional shortcuts

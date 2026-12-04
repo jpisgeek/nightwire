@@ -242,14 +242,16 @@ export default class Exchange extends View {
   }
 
   // Git's POSIX shell on the configured machine (`git var GIT_SHELL_PATH`,
-  // Git 2.47 or later), else "sh". Asked once per machine.
-  shell() {
+  // Git 2.47 or later), else "sh". Remembered per machine once Git answers;
+  // a failed lookup is asked again next time.
+  async shell() {
     const { machine } = this.config;
-    if (this.shellFor?.machine !== machine) {
-      this.shellFor = { machine, path: exec("git", ["var", "GIT_SHELL_PATH"], { on: machine, timeout: 15000 })
-        .then((res) => (res.code === 0 && String(res.stdout).trim()) || "sh", () => "sh") };
-    }
-    return this.shellFor.path;
+    if (this.shellFor?.machine === machine) return this.shellFor.path;
+    const res = await exec("git", ["var", "GIT_SHELL_PATH"], { on: machine, timeout: 15000 }).catch(() => null);
+    const path = res?.code === 0 ? String(res.stdout).trim() : "";
+    if (!path) return "sh";
+    this.shellFor = { machine, path };
+    return path;
   }
 
   // A command through that shell (see shellArgs in tasks.js).
@@ -267,13 +269,21 @@ export default class Exchange extends View {
     const argv = ["git", "-C", dir, "--no-optional-locks", ...args];
     if (input == null && !env) return exec(argv[0], argv.slice(1), { on: machine, timeout: timeout ?? 15000 });
     let inputFile = null;
+    // If the shell never ran or was stopped, its rm didn't either.
+    const tidy = (path) => this.run(["rm", "-f", "--", path]).catch(() => null);
     if (input != null && !machine) {
       const res = await exec("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-path",
         `nightwire-input-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`], { timeout: 15000 }).catch(() => null);
       const path = res?.code === 0 ? String(res.stdout).trim() : "";
-      if (path && await writeTextFile(path, String(input), null).then(() => true, () => false)) inputFile = path;
+      if (path) {
+        if (await writeTextFile(path, String(input), null).then(() => true, () => false)) inputFile = path;
+        else await tidy(path);
+      }
     }
-    return this.run(argv, inputFile ? { env, inputFile, timeout } : { env, input, timeout });
+    if (!inputFile) return this.run(argv, { env, input, timeout });
+    const res = await this.run(argv, { env, inputFile, timeout }).catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
+    if (res.code !== 0) await tidy(inputFile);
+    return res;
   }
 
   // A file's text, or null if it can't be read. Here with readTextFile (up
@@ -566,14 +576,16 @@ export default class Exchange extends View {
   tasksSection(t, el) {
     const tk = this.tasks;
     const lead = this.config.tasks?.lead;
+    // Windows can't run bin/tasks-scan by its shebang line, so Scan isn't offered there.
+    const canScan = Boolean(this.config.machine) || window()?.platform !== "windows";
     el = el.child(h_flex().mt(10).mb(2).gap(6).items_center()
       .child(div().text_size(10.5).font_semibold().text_color(t.ansi5).child("TASKS"))
       .child(div().flex_1())
-      .child(div().id("exchange-scan").flex_none().px(6).py(1).rounded(5).text_size(10)
+      .when(canScan, (row) => row.child(div().id("exchange-scan").flex_none().px(6).py(1).rounded(5).text_size(10)
         .text_color(this.scanning ? t.dim : t.muted).cursor_pointer().hover((e) => e.bg(t.hover))
         .tooltip("Run bin/tasks-scan: a read-only check for abandoned tasks")
         .on_click((_e, cx) => this.runScan(cx))
-        .child(this.scanning ? "Scanning…" : "Scan")));
+        .child(this.scanning ? "Scanning…" : "Scan"))));
     if (this.notice) el = el.child(div().px(6).text_size(10.5).text_color(this.notice.error ? (t.ansi1 ?? t.accent) : t.dim).child(this.notice.text));
     if (!tk) return el;
     if (tk.error) return el.child(div().px(6).text_size(11).text_color(t.dim).child(tk.error));

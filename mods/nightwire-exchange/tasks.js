@@ -86,12 +86,14 @@ export function target(row) {
 // The program and arguments that open an http(s) URL in the browser on this
 // platform ("macos", "windows", "linux"), or null for any other link. The URL
 // goes as one argument, normalized so it holds no spaces or quotes. Windows
-// uses explorer.exe, never cmd.exe, so no link text reaches a command shell.
+// uses explorer.exe, never cmd.exe, so no link text reaches a command shell;
+// explorer.exe reads commas (and semicolons) as separators, so those are
+// percent-encoded for it.
 export function opener(platform, link) {
   let url;
   try { url = new URL(String(link)); } catch { return null; }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (platform === "windows") return { command: "explorer.exe", args: [url.href] };
+  if (platform === "windows") return { command: "explorer.exe", args: [url.href.replace(/,/g, "%2C").replace(/;/g, "%3B")] };
   if (platform === "macos") return { command: "open", args: [url.href] };
   return { command: "xdg-open", args: [url.href] };
 }
@@ -102,7 +104,10 @@ export function opener(platform, link) {
 // Git's usr\bin on PATH; the script appends /usr/bin and /bin to PATH for
 // the commands it runs (rm, cat, stat), which on Windows are Git's own.
 // Nothing given is ever part of the script: names, values and text are
-// arguments. stdin comes from one of:
+// arguments. Each argument after the script starts with a space, which the
+// script strips: on Windows a program quotes an argument only when it holds
+// a space, and Git's shell (MSYS2) would otherwise expand * ? [ and read '
+// as a quote in an unquoted one. stdin comes from one of:
 //   inputFile: a file, read and then removed by the shell;
 //   input: text, passed as arguments of at most CHUNK characters each and
 //     printed in order, since Linux refuses any single argument over 128 KiB.
@@ -110,6 +115,7 @@ export function opener(platform, link) {
 export const CHUNK = 16384; // code points: at most 64 KiB in UTF-8
 const SHELL_SCRIPT = [
   'PATH="$PATH:/usr/bin:/bin"',
+  'for a do shift; set -- "$@" "${a# }"; done',
   'nv=$1; shift',
   'while [ "$nv" -gt 0 ]; do export "$1"; shift; nv=$((nv - 1)); done',
   'mode=$1; shift',
@@ -135,7 +141,7 @@ export function shellArgs(argv, { env, input, inputFile } = {}) {
   const feed = inputFile != null ? ["file", String(inputFile)]
     : input != null ? ["text", ...(() => { const c = chunks(input); return [String(c.length), ...c]; })()]
     : ["none"];
-  return ["-c", SHELL_SCRIPT, "nightwire", String(vars.length), ...vars, ...feed, ...argv];
+  return ["-c", SHELL_SCRIPT, "nightwire", ...[String(vars.length), ...vars, ...feed, ...argv].map((a) => ` ${a}`)];
 }
 
 export const today = (now = new Date()) => now.toISOString().slice(0, 10);
@@ -191,7 +197,8 @@ export function gitError(res, what) {
 // 5. push it with --force-with-lease=<ref>:<base>, a compare-and-swap on the
 //    remote: if anyone pushed since the fetch, the remote refuses. Any other
 //    failure (a timeout, say) may come after the push landed, so ask the
-//    remote with ls-remote: at the commit is a success; otherwise it failed.
+//    remote with ls-remote: at the commit is a success; still at base, it
+//    failed and nothing changed; anywhere else, refresh to see.
 // Nothing is left to undo on a failure: the only leftovers are unreferenced
 // objects. The checkout picks the commit up on its next pull. Resolves to
 // the new commit's id.
@@ -255,8 +262,9 @@ export async function closeTask(io, id, status, date = today()) {
       (out) => out.split("\n").map((l) => l.split("\t")).find(([, ref]) => ref?.trim() === remoteRef)?.[0]?.trim() ?? "",
       () => null);
     if (now === commit) return commit;
+    if (now === base) throw new Error(`${err.message}; the remote does not have it, so nothing changed`, { cause: err });
     if (now === null) throw new Error(`${err.message}; could not check whether it reached the remote, so refresh before trying again`, { cause: err });
-    throw new Error(`${err.message}; the remote does not have it, so nothing changed`, { cause: err });
+    throw new Error(`${err.message}; the remote has moved on since, so refresh to see whether it landed before trying again`, { cause: err });
   }
   return commit;
 }
