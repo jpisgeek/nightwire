@@ -27,23 +27,31 @@
 //
 // Commands, all on the configured machine: git (ls-files, status, log, grep,
 // show), plus stat for the times of uncommitted files and cat to show one.
+// stat, cat and anything that needs stdin or environment variables run
+// through Git's own shell (tasks.js, shellArgs), so on Windows they need
+// Git for Windows but not its usr\bin on PATH. On this computer files are
+// read with Herdr's readTextFile instead of cat.
 //
 // Tasks (opt-in): add "tasks" to the same file to list TASKS.md at the top:
 //   { "path": "git/agent-exchange", "tasks": { "lead": "t12" } }
 // It groups rows as Waiting on you (any waiting-* status, or "waiting" if you
 // name one), Doing, Open and Parked; done and dropped rows are hidden. Click a
-// row for its first link (a URL opens in the browser; a path or commit shows
-// under the row), or for TASKS.md at that row when it has none.
+// row for its first link (an http(s) URL opens in the browser, through
+// explorer.exe on Windows; a path or commit shows under the row), or for
+// TASKS.md at that row when it has none.
 // Done and Drop ask for a second click within a few seconds, then work on the
 // remote only: fetch the branch's upstream; take TASKS.md from its tip; change
 // that row's status and updated date and nothing else; commit it alone as
 // "tasks: <id> done|dropped" on that tip; push it only if the remote is still
 // there (--force-with-lease). The checkout's HEAD, index, files, any rebase
 // in progress and its branch are left alone; it picks the commit up on its
-// next pull. Until then the row shows "closed on remote; pull to update". If
-// a step fails, nothing has changed, and it shows the error.
+// next pull. Until then the row shows "<status> on remote; pull to update"
+// (done or dropped). If a step fails, nothing has changed, and it shows the
+// error. A push that fails after reaching the remote (a timeout) is checked
+// with ls-remote and reported as pushed.
 // Scan runs the exchange's read-only bin/tasks-scan --exchange <path> and lists
-// what it found, with any checks it skipped on one muted line.
+// what it found, with any checks it skipped on one muted line. It is macOS and
+// Linux only: Windows can't run a script by its shebang line.
 // Go investigate, after a second click, sends one `hc send <lead> "<id>:
 // <reason>"` to "lead"; without "lead" that button is not shown. It starts
 // no agents. The row logic lives in tasks.js, tested by extras/test-tasks.mjs.
@@ -53,8 +61,8 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { appHome, checking, exec, hc, home, layout, readTextFile, theme, window } from "herdr";
-import { CLOSED, TASKS_FILE, closeTask, groups, investigateMessage, parseScan, parseTasks, target } from "./tasks.js";
+import { appHome, checking, exec, hc, home, layout, readTextFile, theme, window, writeTextFile } from "herdr";
+import { CLOSED, TASKS_FILE, closeTask, groups, investigateMessage, opener, parseScan, parseTasks, shellArgs, target } from "./tasks.js";
 
 const CONFIG = "nightwire-exchange.json";
 const POLL_MS = 30000; // how stale the view may get while shown
@@ -233,27 +241,63 @@ export default class Exchange extends View {
     });
   }
 
-  // Git in the exchange checkout, here or on its machine. `env` is added with
-  // env(1); `input` goes to stdin through sh, as an argument: neither is ever
-  // part of a shell script, so task text is not interpreted.
-  git(args, { input, env } = {}) {
+  // Git's POSIX shell on the configured machine (`git var GIT_SHELL_PATH`,
+  // Git 2.47 or later), else "sh". Asked once per machine.
+  shell() {
+    const { machine } = this.config;
+    if (this.shellFor?.machine !== machine) {
+      this.shellFor = { machine, path: exec("git", ["var", "GIT_SHELL_PATH"], { on: machine, timeout: 15000 })
+        .then((res) => (res.code === 0 && String(res.stdout).trim()) || "sh", () => "sh") };
+    }
+    return this.shellFor.path;
+  }
+
+  // A command through that shell (see shellArgs in tasks.js).
+  async run(argv, opts = {}) {
+    const { machine } = this.config;
+    return exec(await this.shell(), shellArgs(argv, opts), { on: machine, timeout: opts.timeout ?? 15000 });
+  }
+
+  // Git in the exchange checkout, here or on its machine. `env` and `input`
+  // go through Git's shell as arguments, never as part of its script, so
+  // task text is not interpreted. On this computer `input` is written to a
+  // temporary file in the Git folder instead, which the shell removes.
+  async git(args, { input, env, timeout } = {}) {
     const { machine, dir } = this.config;
-    let argv = ["git", "-C", dir, "--no-optional-locks", ...args];
-    if (env) argv = ["env", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), ...argv];
-    if (input != null) argv = ["sh", "-c", 'input=$1; shift; printf "%s" "$input" | "$@"', "sh", String(input), ...argv];
-    return exec(argv[0], argv.slice(1), { on: machine, timeout: 15000 });
+    const argv = ["git", "-C", dir, "--no-optional-locks", ...args];
+    if (input == null && !env) return exec(argv[0], argv.slice(1), { on: machine, timeout: timeout ?? 15000 });
+    let inputFile = null;
+    if (input != null && !machine) {
+      const res = await exec("git", ["-C", dir, "rev-parse", "--path-format=absolute", "--git-path",
+        `nightwire-input-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`], { timeout: 15000 }).catch(() => null);
+      const path = res?.code === 0 ? String(res.stdout).trim() : "";
+      if (path && await writeTextFile(path, String(input), null).then(() => true, () => false)) inputFile = path;
+    }
+    return this.run(argv, inputFile ? { env, inputFile, timeout } : { env, input, timeout });
+  }
+
+  // A file's text, or null if it can't be read. Here with readTextFile (up
+  // to 1 MiB), falling back to cat; on another machine with cat.
+  async readFile(path) {
+    const { machine } = this.config;
+    if (!machine) {
+      const text = await readTextFile(path).catch(() => undefined);
+      if (text !== undefined) return text;
+    }
+    const res = await this.run(["cat", "--", path]).catch(() => null);
+    return res?.code === 0 ? String(res.stdout) : null;
   }
 
   // Modification times of uncommitted files (Git has none for them). GNU stat
   // first, then BSD/macOS; whichever answers is remembered.
   async mtimes(paths) {
-    const { machine, dir } = this.config;
+    const { dir } = this.config;
     const times = new Map();
     if (!paths.length) return times;
     const full = paths.map((p) => `${dir}/${p}`);
     const flavors = this.statFlavor ? [this.statFlavor] : [["-c", "%Y %n"], ["-f", "%m %N"]];
     for (const flavor of flavors) {
-      const res = await exec("stat", [...flavor, ...full], { on: machine, timeout: 15000 }).catch(() => null);
+      const res = await this.run(["stat", ...flavor, "--", ...full]).catch(() => null);
       const out = String(res?.stdout ?? "");
       if (!out.trim()) continue;
       this.statFlavor = flavor;
@@ -323,9 +367,9 @@ export default class Exchange extends View {
     this.open = { path, text: null };
     cx.notify();
     cx.spawn(async (cx) => {
-      const { machine, dir } = this.config;
+      const { dir } = this.config;
       const read = this.data?.changed?.has(path)
-        ? exec("cat", [`${dir}/${path}`], { on: machine, timeout: 15000 })
+        ? this.readFile(`${dir}/${path}`).then((text) => text == null ? { code: 1, stderr: "Could not read it" } : { code: 0, stdout: text })
         : this.git(["show", `HEAD:${path}`]);
       const res = await read.catch((e) => ({ code: 1, stderr: String(e) }));
       if (this.open?.path !== path) return;
@@ -337,9 +381,7 @@ export default class Exchange extends View {
 
   // TASKS.md as it is on disk, or null when there is none.
   async readTasks() {
-    const { machine, dir } = this.config;
-    const res = await exec("cat", [`${dir}/${TASKS_FILE}`], { on: machine, timeout: 15000 });
-    return res.code === 0 ? String(res.stdout) : null;
+    return this.readFile(`${this.config.dir}/${TASKS_FILE}`);
   }
 
   // Two-click confirm: the first click arms the button for CONFIRM_MS, a
@@ -364,11 +406,10 @@ export default class Exchange extends View {
     this.notice = null;
     cx.notify();
     cx.spawn(async (cx) => {
-      const { machine } = this.config;
       const io = {
         git: (args, opts) => this.git(args, opts),
         remove: async (path) => {
-          const res = await exec("rm", ["-f", "--", path], { on: machine, timeout: 15000 });
+          const res = await this.run(["rm", "-f", "--", path]);
           if (res.code !== 0) throw new Error(`rm ${path} failed`);
         },
       };
@@ -449,7 +490,7 @@ export default class Exchange extends View {
     };
     const to = target(row);
     if (to.kind === "url") {
-      exec("open", [to.url]).catch(() => exec("xdg-open", [to.url])).catch(() => null);
+      this.openUrl(to.url, cx);
       return;
     }
     this.peek(`task:${row.id}`, async () => {
@@ -460,11 +501,30 @@ export default class Exchange extends View {
       if (to.kind === "path") {
         const p = to.path;
         const file = p.startsWith("/") ? p : p.startsWith("~/") ? (machine ? p.slice(2) : home() + p.slice(1)) : `${dir}/${p}`;
-        const res = await exec("cat", [file], { on: machine, timeout: 15000 });
-        if (res.code === 0) return String(res.stdout);
+        const text = await this.readFile(file);
+        if (text != null) return text;
       }
       return at();
     }, cx);
+  }
+
+  // An http(s) link in the browser, on this computer. explorer.exe exits 1
+  // even when it opened the link, so on Windows only a failure to start it
+  // counts; elsewhere a non-zero exit does too.
+  openUrl(url, cx) {
+    const platform = window()?.platform ?? "linux";
+    const how = opener(platform, url);
+    const failed = (why, cx) => {
+      this.notice = { text: `Could not open ${url}: ${why}`, error: true };
+      cx.notify();
+    };
+    if (!how) return failed("not an http(s) link", cx);
+    cx.spawn(async (cx) => {
+      const res = await exec(how.command, how.args, { timeout: 15000 }).catch((e) => ({ started: false, stderr: String(e?.message ?? e) }));
+      if (res.started === false || (platform !== "windows" && res.code !== 0)) {
+        failed(String(res.stderr || res.stdout || `${how.command} exited ${res.code}`).trim().split("\n")[0], cx);
+      }
+    });
   }
 
   button(t, key, label, armedLabel, onClick, color) {

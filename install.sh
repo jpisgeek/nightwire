@@ -67,13 +67,26 @@ cp "$SRC/themes/$NAME.json" "$HOME_DIR/themes/"
 cp "$SRC/layouts/$NAME.svg" "$HOME_DIR/layouts/"
 cp "$SRC/layouts/$NAME.json" "$HOME_DIR/layouts/"
 
-# 4. Check each mod.
-fail=0
+# 4. Check each mod. With no desktop session (over SSH, for example) Herdr
+# can't open the window that check needs, which is not a fault in the mod.
+fail=0 headless=0
 for m in $MODS; do
-  if herdr-app check "$HOME_DIR/mods/$NAME-$m" >/dev/null 2>&1; then echo "check passed: $NAME-$m"; else echo "check FAILED: $NAME-$m" >&2; fail=1; fi
+  if out=$(herdr-app check "$HOME_DIR/mods/$NAME-$m" 2>&1); then echo "check passed: $NAME-$m"
+  else
+    case $out in
+      *headless*) echo "not checked: $NAME-$m (no desktop session)" >&2; headless=1 ;;
+      *) echo "check FAILED: $NAME-$m" >&2; fail=1 ;;
+    esac
+  fi
 done
+if [ "$headless" -ne 0 ]; then
+  echo "Everything was copied, but herdr-app check can't run without a desktop session." >&2
+  echo "From a terminal in your desktop session, run: herdr-app check $HOME_DIR/mods/<name>" >&2
+fi
 if [ "$fail" -ne 0 ]; then
   echo "Run: herdr-app check $HOME_DIR/mods/<name> to see the error." >&2
+fi
+if [ "$fail" -ne 0 ] || [ "$headless" -ne 0 ]; then
   [ -z "$BACKUP" ] || echo "Your previous files are in $BACKUP" >&2
   exit 1
 fi

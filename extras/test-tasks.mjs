@@ -6,10 +6,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const T = await import(join(HERE, "../mods/nightwire-exchange/tasks.js"));
+const T = await import(pathToFileURL(join(HERE, "../mods/nightwire-exchange/tasks.js")).href);
 const TMP = mkdtempSync(join(tmpdir(), "nightwire-tasks-"));
 process.on("exit", () => rmSync(TMP, { recursive: true, force: true }));
 
@@ -141,7 +141,8 @@ function local(dir) {
   const rebase = ["rebase-merge", "rebase-apply"].map((d) => existsSync(join(gitDir, d)) ? `${d}:${readdirSync(join(gitDir, d)).sort().join(",")}` : "").join("|");
   const sym = spawnSync("git", ["symbolic-ref", "-q", "HEAD"], { cwd: dir, encoding: "utf8" }).stdout.trim() || "detached";
   return [sh(dir, "rev-parse", "HEAD").trim(), sym, sh(dir, "rev-parse", "refs/heads/main").trim(),
-    readFileSync(join(gitDir, "index")).toString("base64"), read("TASKS.md"), read("other.md"), read("new.md"), rebase].join("\n");
+    readFileSync(join(gitDir, "index")).toString("base64"), read("TASKS.md"), read("other.md"), read("new.md"), rebase,
+    existsSync(join(gitDir, "FETCH_HEAD")) ? readFileSync(join(gitDir, "FETCH_HEAD")).toString("base64") : "no FETCH_HEAD"].join("\n");
 }
 
 { // success: one commit on the remote, only that row; the checkout untouched, even with local edits
@@ -271,6 +272,93 @@ for (const [name, args] of [["rebase-merge", ["rebase", "main"]], ["rebase-apply
   const before = local(dir);
   await throws(() => T.closeTask(io(dir), "t-2", "done", "2026-02-02"), /no remote upstream/, "refuses a branch with no upstream");
   check(local(dir) === before, "and changes nothing");
+}
+
+{ // FETCH_HEAD, which another agent's pull reads, is left alone (and is part of local() above)
+  const dir = repo("fetchhead");
+  writeFileSync(join(dir, ".git", "FETCH_HEAD"), "0000000000000000000000000000000000000000\t\tbranch 'x' of elsewhere\n");
+  const before = local(dir);
+  await closes(io(dir), "t-2", "done", "2026-02-02");
+  check(local(dir) === before, "an existing FETCH_HEAD is byte-identical afterwards");
+  const fresh = repo("fetchhead-none");
+  await closes(io(fresh), "t-2", "done", "2026-02-02");
+  check(!existsSync(join(fresh, ".git", "FETCH_HEAD")), "and none is created");
+}
+{ // a push that lands and then fails to report (a timeout): reported as pushed
+  const dir = repo("landed");
+  const base = io(dir);
+  const timing = { ...base, git: async (args, opts) => {
+    const r = await base.git(args, opts);
+    return args[0] === "push" ? { code: 1, stdout: "", stderr: "exec: timed out after 60000 ms" } : r;
+  } };
+  const before = local(dir);
+  const commit = await closes(timing, "t-2", "done", "2026-02-02");
+  check(commit && tip(dir) === commit && local(dir) === before, "a push that landed before a timeout is reported as pushed");
+}
+{ // a push that fails without landing, then ls-remote works: failed, nothing changed
+  const dir = repo("notlanded");
+  const base = io(dir);
+  const timing = { ...base, git: async (args, opts) => args[0] === "push" ? { code: 1, stdout: "", stderr: "exec: timed out after 60000 ms" } : base.git(args, opts) };
+  const remote = tip(dir);
+  await throws(() => T.closeTask(timing, "t-2", "done", "2026-02-02"), /git push: exec: timed out.*the remote does not have it, so nothing changed/, "a push that did not land is reported as failed");
+  check(tip(dir) === remote, "and the remote is unchanged");
+  // ... and when ls-remote fails too, it says it could not tell
+  const blind = { ...base, git: async (args, opts) => ["push", "ls-remote"].includes(args[0]) ? { code: 1, stdout: "", stderr: "fatal: unreachable" } : base.git(args, opts) };
+  await throws(() => T.closeTask(blind, "t-2", "done", "2026-02-02"), /could not check whether it reached the remote/, "a push it cannot confirm says so");
+}
+{ // a symbolic-ref failure other than a detached HEAD is shown as itself
+  const dir = repo("symref");
+  const base = io(dir);
+  const broken = { ...base, git: async (args, opts) => args[0] === "symbolic-ref" ? { code: 128, stdout: "", stderr: "fatal: not a git repository (or any of the parent directories): .git" } : base.git(args, opts) };
+  const before = local(dir), remote = tip(dir);
+  const msg = await T.closeTask(broken, "t-2", "done", "2026-02-02").then(() => "", (e) => String(e?.message ?? e));
+  check(/git symbolic-ref: fatal: not a git repository/.test(msg) && !/not on a branch/.test(msg), `a failed branch check shows Git's error (${msg})`);
+  check(local(dir) === before && tip(dir) === remote, "and changes nothing");
+}
+
+// --- opening a URL ---
+const op = (p, u) => JSON.stringify(T.opener(p, u));
+check(op("windows", "https://example.com/a") === JSON.stringify({ command: "explorer.exe", args: ["https://example.com/a"] }), "Windows opens a URL with explorer.exe");
+check(op("macos", "http://example.com/") === JSON.stringify({ command: "open", args: ["http://example.com/"] }), "macOS with open");
+check(op("linux", "https://example.com/") === JSON.stringify({ command: "xdg-open", args: ["https://example.com/"] }), "Linux with xdg-open");
+check(["file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "ms-settings:", "\\\\server\\share", "C:\\x.exe", "notes/a.md", ""].every((u) => T.opener("windows", u) === null), "only http and https links open");
+check(T.opener("windows", 'https://example.com/a b"&c|d^e') !== null && !/[ "]/.test(T.opener("windows", 'https://example.com/a b"&c|d^e').args[0]), "the URL is normalized: no spaces or quotes");
+
+// --- Git's shell: environment and stdin as arguments, never as script ---
+const gitShell = (() => { const r = spawnSync("git", ["var", "GIT_SHELL_PATH"], { encoding: "utf8" }); return (r.status === 0 && r.stdout.trim()) || "sh"; })();
+const viaShell = (argv, opts) => spawnSync(gitShell, T.shellArgs(argv, opts), { encoding: "utf8", maxBuffer: 64 << 20 });
+const nasty = "line 1\n$HOME `id` $(id) \"q\" 'q' \\ %s %d -n -e\r\n\u00e9\u4e2d\ud83d\ude00\n";
+const echoIn = ["git", "hash-object", "--stdin", "--no-filters"];
+const blobOf = (text) => spawnSync("git", ["hash-object", "--stdin", "--no-filters"], { input: text, encoding: "utf8" }).stdout.trim();
+check(viaShell(echoIn, { input: nasty }).stdout.trim() === blobOf(nasty), `stdin text reaches the command byte for byte (${gitShell})`);
+check(viaShell(echoIn, { input: "" }).stdout.trim() === blobOf(""), "empty stdin text is empty, not missing");
+const big = Array.from({ length: 6000 }, (_, i) => `| open | big-${i} | agent | 2026-01-01 | a row with \u00e9 and \ud83d\ude00 | |`).join("\n") + "\n";
+check(Buffer.byteLength(big) > 300 * 1024 && T.chunks(big).length > 1 && T.chunks(big).every((c) => Buffer.byteLength(c) <= 64 * 1024), "a large text splits into arguments of at most 64 KiB");
+check(T.chunks(big).join("") === big && T.chunks("a\ud83d\ude00".repeat(T.CHUNK)).every((c) => !/[\ud800-\udbff]$/.test(c)), "chunks rejoin exactly and never split a character");
+const bigRes = viaShell(echoIn, { input: big });
+check(bigRes.status === 0 && bigRes.stdout.trim() === blobOf(big), `stdin text over 300 KiB arrives whole${bigRes.status ? ` (${bigRes.stderr.trim()})` : ""}`);
+const envRes = viaShell(["git", "var", "GIT_AUTHOR_IDENT"], { env: { GIT_AUTHOR_NAME: "A $(id) `b`", GIT_AUTHOR_EMAIL: "a@example.invalid" } });
+check(envRes.stdout.startsWith("A $(id) `b` <a@example.invalid>"), "environment values are passed as they are");
+check(viaShell(["git", "rev-parse", "--verify", "no-such-ref"], {}).status !== 0, "the command's exit status comes back");
+const inFile = join(TMP, "input-file");
+writeFileSync(inFile, nasty);
+const fileRes = viaShell(echoIn, { inputFile: inFile });
+check(fileRes.stdout.trim() === blobOf(nasty) && !existsSync(inFile), "stdin from a file, which is then removed");
+writeFileSync(inFile, "x");
+check(viaShell(["git", "rev-parse", "--verify", "no-such-ref"], { inputFile: inFile }).status !== 0 && !existsSync(inFile), "the file is removed when the command fails too");
+await throws(() => T.shellArgs(["true"], { env: { "A;B": "x" } }), /Not an environment variable name/, "refuses a bad variable name");
+{ // Done end to end through Git's shell, as the panel runs it, with a TASKS.md over 128 KiB
+  const dir = repo("viashell");
+  const large = SAMPLE.replace("| Sixth | |\n", `| Sixth | |\n${big}`);
+  writeFileSync(join(dir, "TASKS.md"), large); sh(dir, "commit", "-q", "-am", "large"); sh(dir, "push", "-q");
+  const shellIo = { git: async (args, opts = {}) => {
+    const r = spawnSync(gitShell, T.shellArgs(["git", ...args], opts), { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr || String(r.error ?? "") };
+  }, remove: async (path) => { spawnSync(gitShell, T.shellArgs(["rm", "-f", "--", path]), { cwd: dir }); } };
+  const before = local(dir);
+  const commit = await closes(shellIo, "big-4321", "done", "2026-02-02");
+  check(commit && tip(dir) === commit && shq(`${dir}.git`, "show", "main:TASKS.md") === T.setStatus(large, "big-4321", "done", "2026-02-02"), `Done through Git's shell with a ${Math.round(Buffer.byteLength(large) / 1024)} KiB TASKS.md`);
+  check(local(dir) === before && leftovers(dir).length === 0, "the checkout is untouched and the temporary index removed");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

@@ -1,0 +1,7 @@
+# Keep line endings LF in every checkout, Windows included, so installed
+# files match the repo byte for byte.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
+*.mp4 binary

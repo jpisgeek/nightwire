@@ -3,7 +3,8 @@
 ## You need
 
 - Herdr 0.1.18 or later. Start it one time before you install.
-- macOS or Linux with `sh`.
+- macOS or Linux with `sh`. Windows with Git for Windows has been tested but
+  isn't supported yet: see [Windows](#windows).
 
 ## Steps
 
@@ -144,13 +145,17 @@ using your Git identity. It pushes that commit with
 `--force-with-lease`, so if anyone pushed in the meantime the remote refuses
 and the panel says `TASKS.md changed on the remote; refresh and try again`.
 Your checkout's HEAD, index, files, branch and any rebase in progress are
-left as they are; until you pull, the row shows "closed on remote; pull to
-update". It refuses while HEAD is not on a branch (during a rebase, for
+left as they are; until you pull, the row shows "done on remote; pull to
+update" (or "dropped on remote"). If the push fails in a way that could
+have come after it reached the remote, a timeout for example, the panel
+asks the remote and reports the commit as pushed if it is there. The fetch
+doesn't write `FETCH_HEAD`, so it can't disturb another agent's pull in the
+same checkout. It refuses while HEAD is not on a branch (during a rebase, for
 example), when the branch has no remote upstream, or when the row is not in
 the remote's `TASKS.md`; in each case nothing changes. The push, and the
 fetch before it, are the only writes the panel makes.
 
-**Scan** runs the exchange's own `bin/tasks-scan --exchange <path>`, a read-only check that
+**Scan** (macOS and Linux) runs the exchange's own `bin/tasks-scan --exchange <path>`, a read-only check that
 prints JSON findings (`{"findings": [{"kind", "id", "owner", "reason",
 "path"}], "skipped": [...]}`), and lists them, with any checks it skipped on
 one line. **Go investigate** on a finding, after a second
@@ -243,6 +248,22 @@ Known limits:
 
 `sh extras/test-deploy-templates.sh` checks the script against a stand-in
 `hc`, without touching your templates.
+
+## Windows
+
+Tested with Herdr 0.1.20 and Git for Windows 2.56 on Windows Server 2025; not
+supported yet.
+
+- Herdr needs the Microsoft Visual C++ x64 runtime, which Server Core doesn't
+  include.
+- Run `sh nightwire/install.sh` from Git Bash in a terminal in your desktop
+  session. Over SSH, `herdr-app check` can't open its window, so the script
+  copies everything and then says the mods were not checked.
+- The Exchange panel, Tasks included, runs its non-Git commands through Git
+  for Windows' own shell, so Git's `usr\bin` doesn't need to be on `PATH`. A
+  task's URL opens through `explorer.exe`, for http and https links only.
+- Scan doesn't run on Windows. There is no `hc` command either, only
+  `herdr-core`, which the role templates and `deploy-templates.sh` assume.
 
 ## Optional shortcuts
 

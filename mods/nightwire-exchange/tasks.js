@@ -10,6 +10,7 @@
 export const TASKS_FILE = "TASKS.md";
 export const HEADER = ["status", "id", "owner", "updated", "title", "links"];
 export const CLOSED = ["done", "dropped"];
+export const NET_MS = 60000; // how long fetch, push and ls-remote may take
 
 // Cells of one table line, with where each sits in the line (between the
 // pipes, whitespace included), so a cell can be replaced in place.
@@ -82,6 +83,61 @@ export function target(row) {
   return { kind: "row" };
 }
 
+// The program and arguments that open an http(s) URL in the browser on this
+// platform ("macos", "windows", "linux"), or null for any other link. The URL
+// goes as one argument, normalized so it holds no spaces or quotes. Windows
+// uses explorer.exe, never cmd.exe, so no link text reaches a command shell.
+export function opener(platform, link) {
+  let url;
+  try { url = new URL(String(link)); } catch { return null; }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (platform === "windows") return { command: "explorer.exe", args: [url.href] };
+  if (platform === "macos") return { command: "open", args: [url.href] };
+  return { command: "xdg-open", args: [url.href] };
+}
+
+// Running a command through Git's own POSIX shell (`git var GIT_SHELL_PATH`),
+// for what Herdr's exec can't do itself: set environment variables and feed
+// stdin. On Windows that shell ships with Git for Windows, so nothing needs
+// Git's usr\bin on PATH; the script appends /usr/bin and /bin to PATH for
+// the commands it runs (rm, cat, stat), which on Windows are Git's own.
+// Nothing given is ever part of the script: names, values and text are
+// arguments. stdin comes from one of:
+//   inputFile: a file, read and then removed by the shell;
+//   input: text, passed as arguments of at most CHUNK characters each and
+//     printed in order, since Linux refuses any single argument over 128 KiB.
+// Returns the arguments for the shell.
+export const CHUNK = 16384; // code points: at most 64 KiB in UTF-8
+const SHELL_SCRIPT = [
+  'PATH="$PATH:/usr/bin:/bin"',
+  'nv=$1; shift',
+  'while [ "$nv" -gt 0 ]; do export "$1"; shift; nv=$((nv - 1)); done',
+  'mode=$1; shift',
+  'case $mode in',
+  '  none) exec "$@" ;;',
+  '  file) f=$1; shift; "$@" < "$f"; s=$?; rm -f -- "$f"; exit "$s" ;;',
+  '  text) nc=$1; shift',
+  '    emit() { n=$1; shift; while [ "$n" -gt 0 ]; do printf "%s" "$1"; shift; n=$((n - 1)); done; }',
+  '    emit "$nc" "$@" | { while [ "$nc" -gt 0 ]; do shift; nc=$((nc - 1)); done; exec "$@"; } ;;',
+  'esac',
+].join("\n");
+export function chunks(text) {
+  const points = Array.from(String(text));
+  const out = [];
+  for (let i = 0; i < points.length; i += CHUNK) out.push(points.slice(i, i + CHUNK).join(""));
+  return out;
+}
+export function shellArgs(argv, { env, input, inputFile } = {}) {
+  const vars = Object.entries(env ?? {}).map(([k, v]) => {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new Error(`Not an environment variable name: ${k}`);
+    return `${k}=${v}`;
+  });
+  const feed = inputFile != null ? ["file", String(inputFile)]
+    : input != null ? ["text", ...(() => { const c = chunks(input); return [String(c.length), ...c]; })()]
+    : ["none"];
+  return ["-c", SHELL_SCRIPT, "nightwire", String(vars.length), ...vars, ...feed, ...argv];
+}
+
 export const today = (now = new Date()) => now.toISOString().slice(0, 10);
 
 // TASKS.md with one row's status and updated date changed. Every other line,
@@ -117,13 +173,15 @@ export function gitError(res, what) {
 // Done or Drop, end to end, against the remote only: the shared checkout's
 // HEAD, index, working files, any rebase in progress and its local branch are
 // never changed. Other agents commit in that checkout too, so any local step
-// could interleave with theirs. `io` does the work: git(args, { input, env })
-// resolves to { code, stdout, stderr } in the exchange checkout, with `input`
-// as stdin and `env` added to the environment; remove(path) deletes a file.
+// could interleave with theirs. `io` does the work: git(args, { input, env,
+// timeout }) resolves to { code, stdout, stderr } in the exchange checkout,
+// with `input` as stdin, `env` added to the environment and `timeout` in
+// milliseconds; remove(path) deletes a file.
 // 1. find the branch's upstream (remote and ref); refuse if HEAD is not on a
 //    branch, as during a rebase, or the branch has no remote upstream;
-// 2. git fetch that one ref into its remote-tracking ref; `base` is that
-//    ref's commit, read by full name;
+// 2. git fetch that one ref into its remote-tracking ref, without writing
+//    FETCH_HEAD, which other agents' pulls in this checkout read; `base` is
+//    that ref's commit, read by full name;
 // 3. take TASKS.md from base, not from the working file, and change that one
 //    row; refuse if the row is not there;
 // 4. make the commit with plumbing: the edited text as a blob, a tree that is
@@ -131,7 +189,9 @@ export function gitError(res, what) {
 //    the Git folder, then removed), and commit-tree on base, which takes its
 //    identity from Git's config;
 // 5. push it with --force-with-lease=<ref>:<base>, a compare-and-swap on the
-//    remote: if anyone pushed since the fetch, the remote refuses.
+//    remote: if anyone pushed since the fetch, the remote refuses. Any other
+//    failure (a timeout, say) may come after the push landed, so ask the
+//    remote with ls-remote: at the commit is a success; otherwise it failed.
 // Nothing is left to undo on a failure: the only leftovers are unreferenced
 // objects. The checkout picks the commit up on its next pull. Resolves to
 // the new commit's id.
@@ -142,8 +202,12 @@ export async function closeTask(io, id, status, date = today()) {
     return String(res.stdout ?? "");
   };
 
-  // 1. The branch and its upstream.
-  const branch = await git(["symbolic-ref", "-q", "HEAD"], "git symbolic-ref").then((s) => s.trim(), () => "");
+  // 1. The branch and its upstream. symbolic-ref -q exits 1, silently, only
+  // when HEAD is detached; any other failure is shown as itself.
+  const branch = await git(["symbolic-ref", "-q", "HEAD"], "git symbolic-ref").then((s) => s.trim(), (e) => {
+    if (e.res?.code === 1 && !String(e.res.stderr ?? "").trim()) return "";
+    throw new Error(`${e.message}; nothing changed`);
+  });
   if (!branch) throw new Error("HEAD is not on a branch (is a rebase in progress?); finish it, then try again. Nothing changed");
   const [remote, remoteRef, tracking] = (await git(["for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)", branch], "git for-each-ref"))
     .replace(/\n$/, "").split("\0");
@@ -152,7 +216,7 @@ export async function closeTask(io, id, status, date = today()) {
   }
 
   // 2. The remote's tip, fresh.
-  await git(["fetch", "--quiet", remote, `+${remoteRef}:${tracking}`], "git fetch");
+  await git(["fetch", "--quiet", "--no-write-fetch-head", remote, `+${remoteRef}:${tracking}`], "git fetch", { timeout: NET_MS });
   const base = (await git(["rev-parse", "--verify", "--end-of-options", `${tracking}^{commit}`], "git rev-parse")).trim();
 
   // 3. TASKS.md as it is in base, with the one row changed.
@@ -182,14 +246,21 @@ export async function closeTask(io, id, status, date = today()) {
 
   // 5. Push exactly that commit, only if the remote is still at base.
   try {
-    await git(["push", "--porcelain", `--force-with-lease=${remoteRef}:${base}`, remote, `${commit}:${remoteRef}`], "git push");
+    await git(["push", "--porcelain", `--force-with-lease=${remoteRef}:${base}`, remote, `${commit}:${remoteRef}`], "git push", { timeout: NET_MS });
   } catch (err) {
     const said = `${err.res?.stdout ?? ""}\n${err.res?.stderr ?? ""}`;
     if (/stale info|fetch first|non-fast-forward/.test(said)) throw new Error(`${TASKS_FILE} changed on the remote; refresh and try again`, { cause: err });
-    throw err;
+    // The push may have landed before the failure: the remote says.
+    const now = await git(["ls-remote", "--", remote, remoteRef], "git ls-remote", { timeout: NET_MS }).then(
+      (out) => out.split("\n").map((l) => l.split("\t")).find(([, ref]) => ref?.trim() === remoteRef)?.[0]?.trim() ?? "",
+      () => null);
+    if (now === commit) return commit;
+    if (now === null) throw new Error(`${err.message}; could not check whether it reached the remote, so refresh before trying again`, { cause: err });
+    throw new Error(`${err.message}; the remote does not have it, so nothing changed`, { cause: err });
   }
   return commit;
 }
+
 
 // `bin/tasks-scan` output: { generated, findings: [{ kind, id, owner, reason, path }],
 // skipped: ["<check>: <why>"] } or { error }.
