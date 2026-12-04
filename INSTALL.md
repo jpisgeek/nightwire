@@ -264,6 +264,16 @@ supported yet.
   for Windows' own shell, so Git's `usr\bin` doesn't need to be on `PATH`.
   That needs Git 2.47 or later, which can name its shell. A
   task's URL opens through `explorer.exe`, for http and https links only.
+- If you cloned v1.4 or earlier on Windows with Git's default
+  `core.autocrlf=true`, `git pull` leaves most files with CRLF line endings,
+  and `install.sh --update` copies them that way. They work, but to get LF
+  files as the repo has them, run this once after the pull. It discards any
+  local changes in the clone:
+
+  ```sh
+  git -C nightwire rm -r --cached -q . && git -C nightwire reset -q --hard
+  ```
+
 - Scan doesn't run on Windows, so the panel doesn't offer it there. There is no `hc` command either, only
   `herdr-core`, which the role templates and `deploy-templates.sh` assume.
 

@@ -337,6 +337,17 @@ check(T.opener("windows", 'https://example.com/a b"&c|d^e') !== null && !/[ "]/.
 // --- Git's shell: environment and stdin as arguments, never as script ---
 const gitShell = (() => { const r = spawnSync("git", ["var", "GIT_SHELL_PATH"], { encoding: "utf8" }); return (r.status === 0 && r.stdout.trim()) || "sh"; })();
 const viaShell = (argv, opts) => spawnSync(gitShell, T.shellArgs(argv, opts), { encoding: "utf8", maxBuffer: 64 << 20 });
+// Windows caps a whole command line at 32,767 characters, so there, as in the
+// panel on this computer, a large text goes through a file instead.
+const WIN = process.platform === "win32";
+let fileN = 0;
+const feed = (opts) => {
+  if (!WIN || opts?.input == null || opts.input.length <= 30000) return opts;
+  const f = join(TMP, `input-${fileN++}`);
+  writeFileSync(f, opts.input);
+  const { input, ...rest } = opts;
+  return { ...rest, inputFile: f };
+};
 const nasty = "line 1\n$HOME `id` $(id) \"q\" 'q' \\ %s %d -n -e\r\n\u00e9\u4e2d\ud83d\ude00\n";
 const echoIn = ["git", "hash-object", "--stdin", "--no-filters"];
 const blobOf = (text) => spawnSync("git", ["hash-object", "--stdin", "--no-filters"], { input: text, encoding: "utf8" }).stdout.trim();
@@ -345,8 +356,8 @@ check(viaShell(echoIn, { input: "" }).stdout.trim() === blobOf(""), "empty stdin
 const big = Array.from({ length: 6000 }, (_, i) => `| open | big-${i} | agent | 2026-01-01 | a row with \u00e9 and \ud83d\ude00 | |`).join("\n") + "\n";
 check(Buffer.byteLength(big) > 300 * 1024 && T.chunks(big).length > 1 && T.chunks(big).every((c) => Buffer.byteLength(c) <= 64 * 1024), "a large text splits into arguments of at most 64 KiB");
 check(T.chunks(big).join("") === big && T.chunks("a\ud83d\ude00".repeat(T.CHUNK)).every((c) => !/[\ud800-\udbff]$/.test(c)), "chunks rejoin exactly and never split a character");
-const bigRes = viaShell(echoIn, { input: big });
-check(bigRes.status === 0 && bigRes.stdout.trim() === blobOf(big), `stdin text over 300 KiB arrives whole${bigRes.status ? ` (${bigRes.stderr.trim()})` : ""}`);
+const bigRes = viaShell(echoIn, feed({ input: big }));
+check(bigRes.status === 0 && bigRes.stdout.trim() === blobOf(big), `stdin text over 300 KiB arrives whole${WIN ? " (from a file on Windows)" : ""}${bigRes.status ? ` (${bigRes.stderr.trim()})` : ""}`);
 const envRes = viaShell(["git", "var", "GIT_AUTHOR_IDENT"], { env: { GIT_AUTHOR_NAME: "A $(id) `b`", GIT_AUTHOR_EMAIL: "a@example.invalid" } });
 check(envRes.stdout.startsWith("A $(id) `b` <a@example.invalid>"), "environment values are passed as they are");
 check(viaShell(["git", "rev-parse", "--verify", "no-such-ref"], {}).status !== 0, "the command's exit status comes back");
@@ -365,7 +376,7 @@ await throws(() => T.shellArgs(["true"], { env: { "A;B": "x" } }), /Not an envir
   const large = SAMPLE.replace("| Sixth | |\n", `| Sixth | |\n${big}`);
   writeFileSync(join(dir, "TASKS.md"), large); sh(dir, "commit", "-q", "-am", "large"); sh(dir, "push", "-q");
   const shellIo = { git: async (args, opts = {}) => {
-    const r = spawnSync(gitShell, T.shellArgs(["git", ...args], opts), { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+    const r = spawnSync(gitShell, T.shellArgs(["git", ...args], feed(opts)), { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
     return { code: r.status, stdout: r.stdout, stderr: r.stderr || String(r.error ?? "") };
   }, remove: async (path) => { spawnSync(gitShell, T.shellArgs(["rm", "-f", "--", path]), { cwd: dir }); } };
   const before = local(dir);

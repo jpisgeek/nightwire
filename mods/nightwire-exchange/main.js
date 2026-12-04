@@ -280,6 +280,11 @@ export default class Exchange extends View {
         else await tidy(path);
       }
     }
+    // Windows caps a whole command line at 32,767 characters, so there a
+    // larger text can only go through the file.
+    if (!inputFile && input != null && !machine && window()?.platform === "windows" && String(input).length > 30000) {
+      return { code: 1, stdout: "", stderr: "error: could not write a temporary file in the Git folder for Git's input" };
+    }
     if (!inputFile) return this.run(argv, { env, input, timeout });
     const res = await this.run(argv, { env, inputFile, timeout }).catch((e) => ({ code: -1, stderr: String(e?.message ?? e) }));
     if (res.code !== 0) await tidy(inputFile);
