@@ -267,13 +267,17 @@ supported yet.
 - If you cloned v1.4 or earlier on Windows with Git's default
   `core.autocrlf=true`, `git pull` leaves most files with CRLF line endings,
   and `install.sh --update` copies them that way. They work, but to get LF
-  files as the repo has them, run this once after the pull. It discards any
-  local changes in the clone:
+  files as the repo has them, run this once after the pull and before
+  `install.sh --update` (or run `--update` again afterwards). It discards
+  any local changes in the clone:
 
   ```sh
   git -C nightwire rm -r --cached -q . && git -C nightwire reset -q --hard
   ```
 
+- An exchange on another machine that runs Windows (`"machine"` in the
+  config) can't close a task once `TASKS.md` is over about 30,000
+  characters: Windows limits the length of a command line.
 - Scan doesn't run on Windows, so the panel doesn't offer it there. There is no `hc` command either, only
   `herdr-core`, which the role templates and `deploy-templates.sh` assume.
 
