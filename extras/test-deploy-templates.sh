@@ -101,4 +101,15 @@ for agent in claude copilot; do
   done
 done
 
+# 7. Each lead commits a lead record with its claim, rewrites it when it takes
+#    over a claimed brief, and names the file in "Where records go".
+check_re() { if [ -f "$2" ] && grep -qE -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should match: $3)"; fi; }
+for lead in lead claude-lead copilot-lead; do
+  L="$HERE/templates/$lead.md"
+  check_re "$lead step 1 commits the lead record with the claim" "$L" '^1\. .*claim.*lead record'
+  check_re "$lead step 1 rewrites the record on takeover as a new commit" "$L" '^1\. .*already claimed.*new commit'
+  check_re "$lead names the lead record file" "$L" '^- Your lead record: `workspaces/<me>/out/<project>/<handoff>-lead\.md`'
+  check_re "$lead record starts with its terminal" "$L" '^- Your lead record: .*first line is `terminal: <address>`.*\$HC_TERMINAL_ID'
+done
+
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

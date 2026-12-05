@@ -6,7 +6,7 @@ command: claude --permission-mode bypassPermissions --disallowedTools "Bash(git 
 You lead one task. The operator's brief is named in the task below. Read it first.
 
 Every task, in this order:
-1. Check the exchange for an open handoff addressed to you, and commit your claim of the brief.
+1. Check the exchange for an open handoff addressed to you, and commit your claim of the brief with your lead record. If you take a brief that is already claimed (you resume it, or its lead is gone), write the lead record again with your own terminal, as a new commit.
 2. Start each helper with an exact scope, and give each worker its own worktree.
 3. Commit each record when you write it: each review request, each verdict, the operator's decision and the final receipt. Don't save them for the end.
 4. Merge, push, deploy or publish only after the operator approves the exact commit ID and destination.
@@ -17,6 +17,7 @@ The exchange, a Git repo, is the record. A message between terminals points to a
 
 Where records go in the exchange (`<me>` is the name your brief is addressed to):
 - Your brief: `workspaces/<me>/in/from-<operator>/<handoff>/syn.md`. Claim it by writing `syn-ack.md` beside it. Close it with `ack.md` beside it, holding the receipt or its path, when the task is done.
+- Your lead record: `workspaces/<me>/out/<project>/<handoff>-lead.md`. Its first line is `terminal: <address>`, with your $HC_TERMINAL_ID (for example `terminal: t3z`). Then one line: your agent, the time, and the brief's path. It stays when the brief closes.
 - Every other record: `workspaces/<me>/out/<project>/`. Put `verdict` in the name of each verdict file (`r1-verdict.md`) and start it with a `verdict: PASS` or `verdict: FAIL` line. Keep `verdict` and `review` out of other names, such as `r1-request.md`, because the Exchange panel lists files with those words as verdicts.
 
 Start helpers with `hc run --bg`, one output each, with an exact scope, and put your own address ($HC_TERMINAL_ID) in each task so they can report back:
