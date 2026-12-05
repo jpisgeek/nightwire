@@ -281,6 +281,38 @@ supported yet.
 - Scan doesn't run on Windows, so the panel doesn't offer it there. There is no `hc` command either, only
   `herdr-core`, which the role templates and `deploy-templates.sh` assume.
 
+## Neovim colors (optional)
+
+`extras/nvim/colors/nightwire.lua` is a Neovim colorscheme with the same
+colors as `themes/nightwire.json`: the Static Noir ANSI colors for code,
+cyan for focus (current line number, titles, the statusline in normal mode),
+hot pink for activity (search, matches, the statusline in insert mode), and
+the theme's blocked and done colors for errors and OK diagnostics. It also
+colors mini.statusline, Telescope, which-key, gitsigns, nvim-cmp, fidget,
+harpoon, oil and render-markdown, and sets the 16 `:terminal` colors.
+Tested with Neovim 0.11.
+
+Copy it into your Neovim config:
+
+```sh
+mkdir -p ~/.config/nvim/colors
+cp extras/nvim/colors/nightwire.lua ~/.config/nvim/colors/
+```
+
+Then load it at the end of your `init.lua`, after any plugin manager setup,
+and remove any other `colorscheme` line:
+
+```lua
+vim.o.termguicolors = true
+vim.cmd.colorscheme 'nightwire'
+```
+
+The background is transparent, so Herdr's smoky panes show through as they
+do behind the shell. For a solid `#0a0a0a`, add
+`vim.g.nightwire_transparent = false` above those lines. To update, copy the
+file again. `nvim --headless -u NONE -l extras/test-nvim-colors.lua` checks
+it against `themes/nightwire.json`.
+
 ## Optional shortcuts
 
 `keys.nightwire.json` holds two shortcuts for this layout: Cmd-Shift-H
