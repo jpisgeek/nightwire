@@ -268,7 +268,7 @@ export default class JasonNeonSidebar extends View {
   navPart(t, compact) {
     const atHome = stack()?.active === "home";
     const list = agents();
-    const needing = list.filter((a) => a.status === "blocked" || a.status === "done").length;
+    const needing = shared("nightwire.needYou") ?? 0; // counted by nightwire-status
     const working = list.filter((a) => a.status === "working").length;
     const search = () => run("mod.open", { name: "picker" });
     const more = () => run("mod.open", { name: "nightwire-more" });
@@ -291,7 +291,7 @@ export default class JasonNeonSidebar extends View {
       return v_flex().size_full().items_center().pt(2).gap(2)
         .child(cell("nightwire-home", this.m("house"), showHome, "Home", atHome ? t.foreground : undefined))
         .child(cell("nightwire-new", I("plus"), startSession, "New session"))
-        .child(cell("nightwire-agents", I("circle-check"), () => openOverlay({ mod: "nightwire-agent-list", kind: "dialog", width: 420, height: 560 }), needing ? `${needing} need attention` : "Agents", needing ? t.accent : working ? t.working : undefined))
+        .child(cell("nightwire-agents", I("circle-check"), () => openOverlay({ mod: "nightwire-agent-list", kind: "dialog", width: 420, height: 560 }), needing ? `${needing} ${needing === 1 ? "needs" : "need"} you` : "Agents", needing ? t.accent : working ? t.working : undefined))
         .child(cell("nightwire-search", I("search"), search, "Search"))
         .child(cell("nightwire-more", I("layers"), more, "More"));
     }
@@ -655,7 +655,7 @@ export default class JasonNeonSidebar extends View {
 
   foot(t, compact) {
     const name = home().split(/[\\/]/).filter(Boolean).pop() ?? "you";
-    const needing = agents().filter((a) => a.status === "blocked" || a.status === "done").length;
+    const needing = shared("nightwire.needYou") ?? 0;
     const gear = div()
       .id("nightwire-settings")
       .size(26)

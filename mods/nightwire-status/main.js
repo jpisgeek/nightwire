@@ -112,10 +112,11 @@ export default class JasonNeonStatus extends View {
     const space = spaces().find((s) => s.active);
     const list = agents();
     const needs = needYou(list, terminals());
-    // The Dock icon carries the same count, cleared at zero.
+    // The Dock icon and the sidebar carry the same count; the badge clears at zero.
     if (!checking() && needs !== this.badge) {
       this.badge = needs;
       setBadge(needs ? String(needs) : null);
+      setShared("nightwire.needYou", needs);
     }
     const working = list.filter((a) => a.status === "working").length;
     const root = layout();
