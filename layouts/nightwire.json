@@ -182,7 +182,10 @@
                       "id": "agents",
                       "type": "block",
                       "content": {
-                        "mod": "agents"
+                        "mod": "nightwire-agent-list",
+                        "props": {
+                          "panel": true
+                        }
                       }
                     }
                   ],

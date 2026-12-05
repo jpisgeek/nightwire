@@ -152,7 +152,7 @@ export default class JasonNeonStatus extends View {
         .hover((s) => s.text_color(t.muted))
         .tooltip("Agents, with their state and pins")
         .on_click(() => openOverlay({ mod: "nightwire-agent-list", kind: "dialog", width: 420, height: 560 }))
-        .child(div().size(5).rounded_full().bg(needs ? t.accent : working ? t.working : t.input)
+        .child(div().size(5).rounded_full().bg(needs ? t.blocked : working ? t.working : t.input)
           .when(needs > 0, (el) => el.size(7).loop("opacity", { from: 0.2, to: 1, period: 900 }))
           .when(!needs && working > 0, (el) => el.loop("opacity", { from: 0.35, to: 1, period: 1300 })))
         .child(div().font_family("Geist Mono").text_size(10.5).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`))
