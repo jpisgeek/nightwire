@@ -177,6 +177,13 @@
                       "content": {
                         "mod": "nightwire-exchange"
                       }
+                    },
+                    {
+                      "id": "agents",
+                      "type": "block",
+                      "content": {
+                        "mod": "agents"
+                      }
                     }
                   ],
                   "active": "files",

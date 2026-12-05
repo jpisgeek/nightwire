@@ -16,7 +16,7 @@ Nightwire is a dark desktop layout for [Herdr](https://herdr.dev). The Fleet str
 
 | What I want to know | Where I look |
 | --- | --- |
-| **What needs me?** | Blocked helpers surface first within their session. “Needs you · 4 min” shows how long one has been waiting. |
+| **What needs me?** | Blocked helpers surface first within their session. “Needs you · 4 min” shows how long one has been waiting. The status bar and the Dock icon count every agent and helper waiting on you, and the Agents panel keeps the full list open beside your work. |
 | **Where is that agent running?** | Fleet shows the machine, space, and session. Click its pill to jump to the pane, or switch to **This space** to narrow the view. |
 | **Where did the handoff stop?** | The optional Exchange panel shows open handoffs, verdicts, uncommitted records, and open tasks from the Git checkout the agents use. |
 
