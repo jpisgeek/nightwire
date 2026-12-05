@@ -4,7 +4,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, spaces, agents, theme, run, window, keys, layout, openOverlay, nextCommand, appHome, readTextFile, shared, setShared } from "herdr";
+import { checking, spaces, agents, terminals, theme, run, window, keys, layout, openOverlay, nextCommand, appHome, readTextFile, shared, setShared, setBadge } from "herdr";
 import { machineChip, machineInfo } from "./machine.js";
 
 const I = (name) => `mods/workspace-chrome/${name}.svg`;
@@ -29,6 +29,21 @@ function find(node, id) {
     if (found) return found;
   }
   return null;
+}
+
+// Agents waiting on you, counted as the Agents list's "Needs you" counts them:
+// blocked agents, plus their live helpers that are blocked or errored.
+function needYou(list, all) {
+  const listed = new Set(list.map((a) => a.address));
+  const waiting = new Set(list.filter((a) => a.status === "blocked").map((a) => a.address));
+  const visit = (addr) => {
+    for (const k of all.filter((x) => x.parent === addr && x.state === "live")) {
+      if (!listed.has(k.address) && (k.status === "blocked" || k.status === "error")) waiting.add(k.address);
+      visit(k.address);
+    }
+  };
+  list.forEach((a) => visit(a.address));
+  return waiting.size;
 }
 
 export default class JasonNeonStatus extends View {
@@ -96,7 +111,13 @@ export default class JasonNeonStatus extends View {
     const t = theme();
     const space = spaces().find((s) => s.active);
     const list = agents();
-    const needs = list.filter((a) => a.status === "blocked" || a.status === "done").length;
+    const needs = needYou(list, terminals());
+    // The Dock icon and the sidebar carry the same count; the badge clears at zero.
+    if (!checking() && needs !== this.badge) {
+      this.badge = needs;
+      setBadge(needs ? String(needs) : null);
+      setShared("nightwire.needYou", needs);
+    }
     const working = list.filter((a) => a.status === "working").length;
     const root = layout();
     const atHome = find(root, "main-stack")?.active === "home";
@@ -132,16 +153,17 @@ export default class JasonNeonStatus extends View {
         .hover((s) => s.text_color(t.muted))
         .tooltip("Agents, with their state and pins")
         .on_click(() => openOverlay({ mod: "nightwire-agent-list", kind: "dialog", width: 420, height: 560 }))
-        .child(div().size(5).rounded_full().bg(needs ? t.accent : working ? t.working : t.input)
+        .child(div().size(5).rounded_full().bg(needs ? t.blocked : working ? t.working : t.input)
           .when(needs > 0, (el) => el.size(7).loop("opacity", { from: 0.2, to: 1, period: 900 }))
           .when(!needs && working > 0, (el) => el.loop("opacity", { from: 0.35, to: 1, period: 1300 })))
         .child(div().font_family("Geist Mono").text_size(10.5).child(`${list.length} ${list.length === 1 ? "agent" : "agents"}`))
-        .when(needs > 0, (el) => el.child(div().text_color(t.accent).loop("opacity", { from: 0.35, to: 1, period: 900 }).child(`· ${needs} need attention`))))
+        .when(needs > 0, (el) => el.child(div().text_color(t.blocked).loop("opacity", { from: 0.35, to: 1, period: 900 }).child(`· ${needs} ${needs === 1 ? "needs" : "need"} you`))))
       .child(h_flex().flex_none().h(20).rounded(6).border_1().border_color(t.border).overflow_hidden()
         .child(this.panel(t, "files", "Files", "mods/files/file.svg", open, body?.active === "files"))
         .child(this.panel(t, "changes", "Changes", "mods/workspace-chrome/git-compare.svg", open, body?.active === "changes"))
         .when(shared(EXCHANGE_KEY) === true && Boolean(find(root, "exchange")), (el) =>
-          el.child(this.panel(t, "exchange", "Exchange", I("archive"), open, body?.active === "exchange"))))
+          el.child(this.panel(t, "exchange", "Exchange", I("archive"), open, body?.active === "exchange")))
+        .when(Boolean(find(root, "agents")), (el) => el.child(this.panel(t, "agents", "Agents", I("circle-check"), open, body?.active === "agents"))))
       .child(div().id("nightwire-palette").flex_none().cursor_pointer().hover((s) => s.text_color(t.muted)).on_click(() => run("app.palette")).child(this.hint()));
   }
 }
