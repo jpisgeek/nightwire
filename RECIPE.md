@@ -22,7 +22,7 @@ Background is #0a0a0a, foreground #ededed, selection #333333 and cursor #ff3b30.
 - Sidebar chevrons fold workstreams. Sessions have their own all-space/current-space filter. Tabs with live agents belong in Today even if their last status timestamp is old; settled inactive sessions remain in Settled.
 - Working spinners rotate; working sidebar indicators pulse. Blocked and done states pulse on their workstream, session and pane header. Idle is quiet grey. The fleet pills show status text. Unknown and plain shell panes remain visible.
 - Selecting an agent from the picker closes it and reveals its terminal. Pane hover controls split right/down, zoom and close. The Home composer starts an agent or shell on the selected machine; a different machine gets a new workstream.
-- Workstreams + chooses the destination machine. More opens Files, Changes, settings and other app actions. Optional Cmd-Shift-H and Cmd-Shift-J reveal Home and Work.
+- Workstreams + chooses the destination machine. More opens the panels (Files, Changes, Exchange, Agents), settings and other app actions. Optional Cmd-Shift-H and Cmd-Shift-J reveal Home and Work.
 
 ## Built from
 

@@ -244,7 +244,7 @@ export default class JasonNeonHome extends View {
           .tooltip(target ? `Sessions start on ${target}: click to change` : "Sessions start on this computer: click to change")
           .cursor_pointer()
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => openOverlay({ mod: "nightwire-machines", kind: "popup", width: 232, height: 220 }))
+          .on_click(() => openOverlay({ mod: "nightwire-machines", kind: "popup", width: 232, height: 260 }))
           .child(svg(I(target ? "server" : "monitor")).size(12).flex_none().text_color(t.dim))
           .child(div().max_w(160).truncate().child(target || "Local"))
           .child(svg(I("chevron-down")).size(10).flex_none().text_color(t.dim)))
