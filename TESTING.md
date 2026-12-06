@@ -37,6 +37,7 @@ The side panel, through every ordered pair of Files, Changes, Exchange and
 Agents (12 transitions), checking for errors after each:
 
 ```sh
+mkdir -p shots
 errs() { herdr-app status | python3 -c "import json,sys;e=json.load(sys.stdin)['errors'];print(e) if e else None"; }
 for p in files changes exchange agents files exchange changes agents exchange files agents changes files; do
   herdr-app do layout.select "{\"stack\":\"panel-body\",\"child\":\"$p\"}" >/dev/null
