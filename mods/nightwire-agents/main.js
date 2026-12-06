@@ -49,7 +49,7 @@ export default class JasonNeonAgents extends View {
             ? svg(agent.icon).size(14).flex_none().text_color(t.accent)
             : image(agent.icon).w(14).h(14).flex_none())
           : null;
-        return this.row(t, `agents-${agent.key}`, agent.name, icon, selected === agent.name);
+        return this.row(t, `agent-${agent.key}`, agent.name, icon, selected === agent.name);
       })))
       .child(this.row(t, "agents-shell", "Shell",
         svg(I("terminal")).size(14).flex_none().text_color(t.dim), selected === "Shell"));

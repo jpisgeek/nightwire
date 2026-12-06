@@ -708,7 +708,7 @@ export default class JasonNeonSidebar extends View {
         const ready = m.name === null || m.layout === "ready";
         const note = m.name === null ? "this computer" : m.layout === "loading" ? "connecting" : ready ? null : "not answering";
         return h_flex()
-          .id(`new-on-${m.name ?? "local"}`)
+          .id(m.name === null ? "new-here" : `new-on-${m.name}`)
           .h(30)
           .flex_none()
           .px(8)

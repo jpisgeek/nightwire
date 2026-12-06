@@ -51,7 +51,7 @@ export default class JasonNeonMachines extends View {
       .child(this.row(t, "machines-local", "This computer", null, "", chosen === ""))
       .child(v_flex().id("nightwire-machine-list").h(Math.min(120, list.length * 30)).overflow_y_scrollbar().children(list.map((m) => this.row(
         t,
-        `machines-${m.name}`,
+        `machine-on-${m.name}`,
         m.name,
         m.layout === "ready" ? null : m.layout === "loading" ? "Loading…" : "Unavailable",
         m.name,
