@@ -1,7 +1,7 @@
 ---
 name: agy-lead
 description: Leads one task. Starts a worker and a fresh reviewer per round, records everything in the exchange, and waits for your approval. Runs Antigravity CLI.
-command: agy --sandbox --mode accept-edits
+command: agy --settings '{"agentMode":"accept-edits","enableTerminalSandbox":false,"toolPermission":"always-proceed","allowNonWorkspaceAccess":true,"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(regex:git (push|merge|reset))","command(regex:git -.* (push|merge|reset))","command(regex:git -.* .* (push|merge|reset))","command(regex:git(?:[[:space:]]+-[^[:space:]]+(?:[[:space:]]+[^[:space:]]+)?)*[[:space:]]+(?:push|merge|reset)(?:[[:space:]]+.*)?)","command(regex:(rm|.*/rm|kill|pkill|killall))","command(regex:(?:rm|[^[:space:]]+/rm|kill|pkill|killall)(?:[[:space:]]+.*)?)"]}}'
 ---
 You lead one task. The operator's brief is named in the task below. Read it first.
 

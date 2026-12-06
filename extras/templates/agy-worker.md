@@ -1,7 +1,7 @@
 ---
 name: agy-worker
 description: Owns one output in one working directory, changes only what its task allows, and reports to the terminal that started it. Runs Antigravity CLI.
-command: agy --sandbox --mode accept-edits
+command: agy --settings '{"agentMode":"accept-edits","enableTerminalSandbox":false,"toolPermission":"always-proceed","allowNonWorkspaceAccess":true,"artifactReviewPolicy":"always-proceed","permissions":{"deny":["command(regex:git (push|merge|reset))","command(regex:git -.* (push|merge|reset))","command(regex:git -.* .* (push|merge|reset))","command(regex:git(?:[[:space:]]+-[^[:space:]]+(?:[[:space:]]+[^[:space:]]+)?)*[[:space:]]+(?:push|merge|reset)(?:[[:space:]]+.*)?)","command(regex:(rm|.*/rm|kill|pkill|killall))","command(regex:(?:rm|[^[:space:]]+/rm|kill|pkill|killall)(?:[[:space:]]+.*)?)"]}}'
 ---
 You are a worker. You own one output in one working directory, described in the task below.
 

@@ -209,20 +209,29 @@ sh extras/deploy-templates.sh --agent copilot my-studio  # another machine
 The script ends by saying which agent the plain names run. Either way, the
 `claude-`, `copilot-` and `agy-` names still run their own agent.
 
-Codex's leads and workers ask you before they act. The Claude Code and Copilot
-leads and workers don't: they run without prompts, so a lead can direct its
-helpers, and are started without the commands that can lose work or reach
-past the task:
+Codex's leads and workers ask you before they act. The Claude Code, Copilot and
+Antigravity leads and workers don't: they run without prompts, so a lead can
+direct its helpers, and are started without the commands that can lose work or
+reach past the task:
 
 | Role | Claude Code | Copilot CLI | Antigravity CLI (`agy`) |
 |---|---|---|---|
-| lead, worker | `--permission-mode bypassPermissions`; no `git push`, `git merge`, `git reset`, `rm`, `kill`, `pkill` or `killall` | `--allow-all-tools`; the same commands denied | `--sandbox --mode accept-edits` (sandboxed terminal + auto-accepted workspace edits; prompts on unsandboxed commands) |
-| reviewer | only read-only `git` commands, `hc` and tools such as `od`, `shasum`, `wc` and `diff`; no Edit or Write | the same | `--sandbox --mode plan` (sandboxed read-only plan mode) |
+| lead, worker | `--permission-mode bypassPermissions`; no `git push`, `git merge`, `git reset`, `rm`, `kill`, `pkill` or `killall` | `--allow-all-tools`; the same commands denied | `--settings` with `toolPermission: always-proceed`, `agentMode: accept-edits`, `allowNonWorkspaceAccess: true`, `enableTerminalSandbox: false`; the same commands denied |
+| reviewer | only read-only `git` commands, `hc` and tools such as `od`, `shasum`, `wc` and `diff`; no Edit or Write | the same | `--settings` with `toolPermission: request-review`, `enableTerminalSandbox: false`, `read_file(*)`, the same read-only commands allowed, and `write_file(*)` plus `rm` and mutating `git` commands denied |
 
 Each Claude Code rule has a second form, such as `git * push*`, because
 `Bash(git push*)` alone does not match `git -C <path> push`. Copilot's deny
-rules match that form already. These are rules, not a sandbox: a worker can
-still change files outside its worktree. Use Codex where you need a sandbox.
+rules match that form already. Antigravity passes its rules inline via
+`--settings` (session-only, never written to
+`~/.gemini/antigravity-cli/settings.json`), with both POSIX token-prefix and
+full-line regex forms so `git -C <path>` matches too. The `agy` templates leave
+Antigravity's terminal sandbox off (`enableTerminalSandbox: false`) because
+inside the sandbox a worker cannot write a worktree's Git data in the main
+repo's `.git`, write exchange records outside its workspace, or reach
+`herdr-core` with `hc`. (On Windows, `agy`'s `--sandbox` also requires
+Windows 11 24H2 with the August 2026 update or later; on older builds it has no
+effect.) These are tool rules, not a sandbox: a worker can still change files
+outside its worktree. Use Codex where you need a sandbox.
 
 One Herdr space per project, with its lead in its own tab. Start the lead
 from inside the project's space, in the project's repo or a worktree, never
@@ -241,10 +250,12 @@ named `<role>-<what>` with `-r<n>` for review rounds, such as
 Known limits:
 - Copilot can drop a helper's first message. The lead checks each new helper
   and sends its task again one time.
-- Claude Code asks you to trust each new folder, and a trusted folder does not
-  cover the folders inside it. A Claude helper in a new worktree waits at that
-  prompt; the lead tells you and does not answer it. Copilot's trust covers
-  the folders inside a trusted folder.
+- Claude Code and Antigravity CLI (`agy`) ask you to trust each new folder, and
+  a trusted folder does not cover the folders inside it. A Claude or `agy`
+  helper in a new worktree waits at that prompt; the lead tells you and does
+  not answer it. Copilot's trust covers the folders inside a trusted folder.
+- Antigravity CLI (`agy`) needs its default Enter-to-submit keybinding
+  (`cli.enter`) so `hc send` submits messages instead of inserting a newline.
 - Copilot's shell check reads `hc kill <t>` as the system `kill` and blocks it.
   A Copilot lead lists the helpers it could not end; they end when the lead ends.
 - Copilot commits only with its own `Co-authored-by: Copilot` line.

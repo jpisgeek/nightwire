@@ -78,15 +78,31 @@ check "it says the plain names run copilot" "$TMP/copilot/stdout" "lead, worker 
 deploy agy --agent agy
 T="$TMP/agy/out/local/$TMP/agy/home/.config/herdr-core/templates"
 check "agy lead keeps the name lead" "$T/lead.md" "name: lead"
-check "agy lead runs Antigravity CLI" "$T/lead.md" "command: agy --sandbox --mode accept-edits"
+check "agy lead runs Antigravity CLI" "$T/lead.md" "command: agy --settings "
+check "agy lead runs unattended with always-proceed" "$T/lead.md" "\"toolPermission\":\"always-proceed\""
+check "agy lead denies git push" "$T/lead.md" "command(regex:git (push|merge|reset))"
+check "agy lead denies rm and kill" "$T/lead.md" "command(regex:(rm|.*/rm|kill|pkill|killall))"
 check "agy lead starts the worker template" "$T/lead.md" "--label role=worker worker \"<task>\""
 check "agy lead starts the reviewer template" "$T/lead.md" "--label role=reviewer reviewer \"<task>\""
 check_not "agy lead starts no agy- worker" "$T/lead.md" "role=worker agy-worker"
 check_not "agy lead starts no agy- reviewer" "$T/lead.md" "role=reviewer agy-reviewer"
-check "agy reviewer runs in sandboxed plan mode" "$T/reviewer.md" "command: agy --sandbox --mode plan"
+check "agy worker denies git push" "$T/worker.md" "command(regex:git (push|merge|reset))"
 check "agy worker keeps the name worker" "$T/worker.md" "name: worker"
+check "agy reviewer runs with request-review" "$T/reviewer.md" "\"toolPermission\":\"request-review\""
+check "agy reviewer denies file writes" "$T/reviewer.md" "\"write_file(*)\""
+check_not "agy reviewer does not use plan mode" "$T/reviewer.md" "--mode plan"
 check "agy-lead is still installed" "$T/agy-lead.md" "name: agy-lead"
 check "it says the plain names run agy" "$TMP/agy/stdout" "lead, worker and reviewer run agy"
+for role in lead worker reviewer; do
+  json=$(sed -n "s/^command: agy --settings '\(.*\)'$/\1/p" "$HERE/templates/agy-$role.md")
+  if [ -z "$json" ]; then
+    fail "agy-$role has single-quoted --settings JSON"
+  elif command -v node >/dev/null 2>&1; then
+    if printf '%s' "$json" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' >/dev/null 2>&1; then pass "agy-$role --settings JSON is valid"; else fail "agy-$role --settings JSON is invalid"; fi
+  elif command -v python3 >/dev/null 2>&1; then
+    if printf '%s' "$json" | python3 -m json.tool >/dev/null 2>&1; then pass "agy-$role --settings JSON is valid"; else fail "agy-$role --settings JSON is invalid"; fi
+  fi
+done
 
 # 3c. --agent codex is the same as no option.
 deploy codex --agent codex
