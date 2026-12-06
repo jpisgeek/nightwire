@@ -1,4 +1,5 @@
-// The sidebar's More popup: the panels, the window, and the app's own screens.
+// The sidebar's More popup: the panels (the same ones the status bar offers),
+// the window, and the app's own screens.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -54,6 +55,7 @@ export default class JasonNeonMore extends View {
       .child(this.item(t, "more-files", "mods/files/file.svg", "Files", () => show("files")))
       .child(this.item(t, "more-changes", "mods/workspace-chrome/git-compare.svg", "Changes", () => show("changes")))
       .when(exchange, (el) => el.child(this.item(t, "more-exchange", "mods/workspace-chrome/archive.svg", "Exchange", () => show("exchange"))))
+      .when(Boolean(find(root, "agents")), (el) => el.child(this.item(t, "more-agents", "mods/workspace-chrome/circle-check.svg", "Agents", () => show("agents"))))
       .when(Boolean(panel && !panel.hidden), (el) => el.child(this.item(t, "more-close-panel", "mods/pane/close.svg", "Close the panel", () => run("layout.hide", { id: "panel" }))))
       .child(divider())
       .child(this.item(t, "more-sidebar", "mods/workspace-chrome/sidebar.svg", "Toggle sidebar", () => run("nightwire-status.toggle-sidebar")))
