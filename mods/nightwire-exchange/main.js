@@ -74,6 +74,10 @@ const PREVIEW_LINES = 60;
 const STAGES = ["ack.md", "syn-ack.md", "syn.md"]; // latest stage first
 const CONFIRM_MS = 4000; // how long a first click on Done, Drop or Go investigate stays armed
 const TASK_GROUPS = [["waiting", "WAITING ON YOU"], ["doing", "DOING"], ["open", "OPEN"], ["parked", "PARKED"]];
+// A task row's key: its id and its line in TASKS.md. Two rows with one id
+// stay apart, and a refresh that moves a row disarms its buttons rather
+// than handing an armed Done to whatever row now sits on that line.
+const rowKey = (row) => `${row.id}@${row.line}`;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -417,7 +421,7 @@ export default class Exchange extends View {
   }
 
   closeRow(row, status, cx) {
-    this.busy = `task-${status}-${row.id}`;
+    this.busy = `task-${status}-${rowKey(row)}`;
     this.notice = null;
     cx.notify();
     cx.spawn(async (cx) => {
@@ -508,7 +512,7 @@ export default class Exchange extends View {
       this.openUrl(to.url, cx);
       return;
     }
-    this.peek(`task:${row.id}`, async () => {
+    this.peek(`task:${rowKey(row)}`, async () => {
       if (to.kind === "commit") {
         const res = await this.git(["show", "--stat", "--format=%h %s%n%an · %ad", to.commit]);
         if (res.code === 0) return String(res.stdout);
@@ -554,7 +558,7 @@ export default class Exchange extends View {
   }
 
   taskRow(t, row, i) {
-    const key = `task:${row.id}`;
+    const key = `task:${rowKey(row)}`;
     const expanded = this.open?.path === key;
     const id = `exchange-task-${i}`;
     const closed = this.closedRemote.get(row.id);
@@ -567,10 +571,10 @@ export default class Exchange extends View {
           .child(div().truncate().text_size(11.5).text_color(t.foreground).child(row.title || row.id))
           .child(div().truncate().text_size(10).text_color(t.dim).child(sub)))
         .when(!closed, (el) => el
-          .child(this.button(t, `task-done-${row.id}`, "Done", "Confirm done",
-            (cx) => this.confirm(`task-done-${row.id}`, cx, () => this.closeRow(row, "done", cx)), t.ansi2 ?? t.done))
-          .child(this.button(t, `task-dropped-${row.id}`, "Drop", "Confirm drop",
-            (cx) => this.confirm(`task-dropped-${row.id}`, cx, () => this.closeRow(row, "dropped", cx))))))
+          .child(this.button(t, `task-done-${rowKey(row)}`, "Done", "Confirm done",
+            (cx) => this.confirm(`task-done-${rowKey(row)}`, cx, () => this.closeRow(row, "done", cx)), t.ansi2 ?? t.done))
+          .child(this.button(t, `task-dropped-${rowKey(row)}`, "Drop", "Confirm drop",
+            (cx) => this.confirm(`task-dropped-${rowKey(row)}`, cx, () => this.closeRow(row, "dropped", cx))))))
       .when(expanded, (el) => el.child(div().id(`${id}-text`).mx(6).mb(4).p(8).max_h(320).overflow_y_scrollbar()
         .rounded(6).bg(t.surface).border_1().border_color(t.border)
         .font_family("Geist Mono").text_size(10.5).text_color(t.muted).whitespace_normal()
