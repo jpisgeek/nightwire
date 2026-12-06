@@ -149,7 +149,7 @@ export default class JasonNeonStatus extends View {
         .when(Boolean(space?.branch), (el) => el.child(h_flex().id("status-branch").min_w(0).gap(6).items_center().tooltip(space.branch)
           .child(svg(I("branch")).size(12).flex_none().text_color(t.dim))
           .child(div().min_w(0).truncate().child(space.branch)))))
-      .child(h_flex().id("status-agents").flex_none().gap(6).items_center().cursor_pointer()
+      .child(h_flex().id("status-agent-count").flex_none().gap(6).items_center().cursor_pointer()
         .hover((s) => s.text_color(t.muted))
         .tooltip("Agents, with their state and pins")
         .on_click(() => openOverlay({ mod: "nightwire-agent-list", kind: "dialog", width: 420, height: 560 }))
