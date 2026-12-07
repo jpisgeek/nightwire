@@ -74,7 +74,37 @@ check "copilot reviewer cannot write" "$T/reviewer.md" "--deny-tool write"
 check "copilot-lead is still installed" "$T/copilot-lead.md" "name: copilot-lead"
 check "it says the plain names run copilot" "$TMP/copilot/stdout" "lead, worker and reviewer run copilot"
 
-# 3b. --agent codex is the same as no option.
+# 3b. --agent agy: the plain names run Antigravity CLI and start plain-named helpers.
+deploy agy --agent agy
+T="$TMP/agy/out/local/$TMP/agy/home/.config/herdr-core/templates"
+check "agy lead keeps the name lead" "$T/lead.md" "name: lead"
+check "agy lead runs Antigravity CLI" "$T/lead.md" "command: agy --settings "
+check "agy lead runs unattended with always-proceed" "$T/lead.md" "\"toolPermission\":\"always-proceed\""
+check "agy lead denies git push" "$T/lead.md" "command(regex:git (push|merge|reset))"
+check "agy lead denies rm and kill" "$T/lead.md" "command(regex:(rm|.*/rm|kill|pkill|killall))"
+check "agy lead starts the worker template" "$T/lead.md" "--label role=worker worker \"<task>\""
+check "agy lead starts the reviewer template" "$T/lead.md" "--label role=reviewer reviewer \"<task>\""
+check_not "agy lead starts no agy- worker" "$T/lead.md" "role=worker agy-worker"
+check_not "agy lead starts no agy- reviewer" "$T/lead.md" "role=reviewer agy-reviewer"
+check "agy worker denies git push" "$T/worker.md" "command(regex:git (push|merge|reset))"
+check "agy worker keeps the name worker" "$T/worker.md" "name: worker"
+check "agy reviewer runs with request-review" "$T/reviewer.md" "\"toolPermission\":\"request-review\""
+check "agy reviewer denies file writes" "$T/reviewer.md" "\"write_file(*)\""
+check_not "agy reviewer does not use plan mode" "$T/reviewer.md" "--mode plan"
+check "agy-lead is still installed" "$T/agy-lead.md" "name: agy-lead"
+check "it says the plain names run agy" "$TMP/agy/stdout" "lead, worker and reviewer run agy"
+for role in lead worker reviewer; do
+  json=$(sed -n "s/^command: agy --settings '\(.*\)'$/\1/p" "$HERE/templates/agy-$role.md")
+  if [ -z "$json" ]; then
+    fail "agy-$role has single-quoted --settings JSON"
+  elif command -v node >/dev/null 2>&1; then
+    if printf '%s' "$json" | node -e 'JSON.parse(require("fs").readFileSync(0,"utf8"))' >/dev/null 2>&1; then pass "agy-$role --settings JSON is valid"; else fail "agy-$role --settings JSON is invalid"; fi
+  elif command -v python3 >/dev/null 2>&1; then
+    if printf '%s' "$json" | python3 -m json.tool >/dev/null 2>&1; then pass "agy-$role --settings JSON is valid"; else fail "agy-$role --settings JSON is invalid"; fi
+  fi
+done
+
+# 3c. --agent codex is the same as no option.
 deploy codex --agent codex
 T="$TMP/codex/out/local/$TMP/codex/home/.config/herdr-core/templates"
 check "--agent codex lead runs Codex" "$T/lead.md" "command: codex"
@@ -92,9 +122,9 @@ for bad in "--agent gemini" "--agent" "--bogus"; do
   if [ -d "$TMP/bad$name/out" ]; then fail "'$bad' should write nothing"; else pass "'$bad' writes nothing"; fi
 done
 
-# 6. The claude-* and copilot-* files hold the same instructions as the plain ones,
+# 6. The claude-*, copilot-* and agy-* files hold the same instructions as the plain ones,
 #    apart from the helper template names in the lead.
-for agent in claude copilot; do
+for agent in claude copilot agy; do
   for role in lead worker reviewer; do
     b=$(sed '1,5d' "$HERE/templates/$agent-$role.md" | sed -E "s/ $agent-(worker|reviewer) \"/ \\1 \"/")
     if [ "$(sed 1,5d "$HERE/templates/$role.md")" = "$b" ]; then pass "$agent-$role matches $role"; else fail "$agent-$role instructions differ from $role"; fi
