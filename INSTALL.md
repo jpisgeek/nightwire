@@ -223,8 +223,8 @@ Each Claude Code rule has a second form, such as `git * push*`, because
 `Bash(git push*)` alone does not match `git -C <path> push`. Copilot's deny
 rules match that form already. Antigravity passes its rules inline via
 `--settings` (session-only, never written to
-`~/.gemini/antigravity-cli/settings.json`), with both POSIX token-prefix and
-full-line regex forms so `git -C <path>` matches too. The `agy` templates leave
+`~/.gemini/antigravity-cli/settings.json`), with plain-space and
+`[[:space:]]` regex forms so `git -C <path>` matches too. The `agy` templates leave
 Antigravity's terminal sandbox off (`enableTerminalSandbox: false`) because
 inside the sandbox a worker cannot write a worktree's Git data in the main
 repo's `.git`, write exchange records outside its workspace, or reach
@@ -256,6 +256,8 @@ Known limits:
   not answer it. Copilot's trust covers the folders inside a trusted folder.
 - Antigravity CLI (`agy`) needs its default Enter-to-submit keybinding
   (`cli.enter`) so `hc send` submits messages instead of inserting a newline.
+- The `agy` rules were tested on Windows (agy 1.5.24); they have not been run
+  on macOS or Linux, where agy matches commands differently.
 - Copilot's shell check reads `hc kill <t>` as the system `kill` and blocks it.
   A Copilot lead lists the helpers it could not end; they end when the lead ends.
 - Copilot commits only with its own `Co-authored-by: Copilot` line.
