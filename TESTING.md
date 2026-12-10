@@ -28,6 +28,16 @@ end with `all passed`.
 
 *Used for v1.4.3 on the Studio and the Air.*
 
+The subscription chip's logic has its own tests too:
+`node extras/test-subscriptions.mjs` should end with `all passed`. It turns
+`extras/fixtures/subscriptions/codexbar-0.85.0-both.json` into a cache and
+compares it with `expected-both.json` (now 2026-12-08T17:12:00Z, default
+rules, run in UTC). After a deliberate change to the rules, rewrite that file
+with `--write-expected` and read the diff before you keep it. New CodexBar
+samples go in the same folder with the email replaced by `user@example.com`.
+
+*Added with the subscription chip.*
+
 ## 2. Drive the layout headlessly
 
 `herdr-app do` runs the same commands the buttons run, so you can walk the
@@ -101,7 +111,7 @@ installer there. `install.sh --update` moves the old copy to
 `nightwire-backups/` and keeps that machine's `machine.js`.
 
 ```sh
-M=jp-mac-air-wifi; H=$(git rev-parse --short HEAD)
+M=my-other-mac; H=$(git rev-parse --short HEAD)   # M: a name from `hc machine ls`
 git archive --format=tar.gz -o /tmp/nw.tgz HEAD install.sh mods layouts themes
 base64 -i /tmp/nw.tgz | hc file write --on $M /tmp/nightwire-$H.tgz.b64
 hc exec --on $M -- sh -c "mkdir -p /tmp/nightwire-$H && cd /tmp/nightwire-$H \

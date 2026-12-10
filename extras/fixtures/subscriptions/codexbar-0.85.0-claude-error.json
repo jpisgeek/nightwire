@@ -1,0 +1,25 @@
+[
+  {
+    "provider": "codex",
+    "source": "oauth",
+    "version": "0.174.0",
+    "rateWindowLabels": { "secondary": "Weekly" },
+    "credits": { "balance": 0, "hasCredits": false, "unlimited": false },
+    "resetCredits": null,
+    "pace": { "primary": null, "secondary": null },
+    "usage": {
+      "accountEmail": "user@example.com",
+      "identity": { "accountEmail": "user@example.com", "loginMethod": "prolite", "providerID": "codex" },
+      "loginMethod": "prolite",
+      "dataConfidence": "exact",
+      "planObservation": { "source": "usage_response", "observedAt": "2026-12-08T17:11:53Z", "rawPlan": "prolite" },
+      "codexResetCredits": null,
+      "providerCost": null,
+      "primary": null,
+      "secondary": { "usedPercent": 11, "windowMinutes": 10080, "resetsAt": "2026-12-10T16:32:18Z", "resetDescription": "Dec 10 at 11:32 AM" },
+      "tertiary": null,
+      "updatedAt": "2026-12-08T17:11:53Z"
+    }
+  },
+  {"provider":"claude","source":"oauth","usage":null,"error":{"code":3,"kind":"provider","message":"fixture error text"}}
+]

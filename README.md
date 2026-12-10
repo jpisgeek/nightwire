@@ -58,6 +58,11 @@ Trying it out? [Open an issue](https://github.com/jpisgeek/nightwire/issues/new/
 
 [Layout recipe](RECIPE.md) · [Full install guide](INSTALL.md) · [Neon Custom](https://github.com/jpisgeek/neon-custom)
 
+## Credits
+
+The optional subscription chip reads [CodexBar](https://github.com/steipete/CodexBar)
+by Peter Steinberger (MIT). Thanks to Paul (Swamp Club) for the idea of wrapping CodexBar.
+
 ## License
 
 [MIT](LICENSE). The pane mod is derived from Herdr and stays under Apache 2.0. See [third-party notices](THIRD_PARTY_NOTICES.md) for details and icon credits.

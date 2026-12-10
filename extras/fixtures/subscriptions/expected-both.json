@@ -1,0 +1,109 @@
+{
+  "schema": "nightwire.subscriptions/v1",
+  "producer": "nightwire",
+  "host": null,
+  "writtenAt": "2026-12-08T17:12:00Z",
+  "codexbarVersion": "0.85.0",
+  "rules": {
+    "nearPercent": 80,
+    "atPercent": 95,
+    "staleAfterSeconds": 900,
+    "expectedWindows": {
+      "claude": [
+        "five_hour",
+        "seven_day"
+      ],
+      "codex": [
+        "seven_day"
+      ]
+    },
+    "roles": {
+      "lead": {
+        "needsHeadroom": 40
+      },
+      "worker": {
+        "needsHeadroom": 25
+      },
+      "reviewer": {
+        "needsHeadroom": 10
+      }
+    }
+  },
+  "tools": [
+    {
+      "tool": "claude",
+      "plan": "Claude Pro",
+      "source": "oauth",
+      "observedAt": "2026-12-08T17:11:51Z",
+      "state": "ok",
+      "headroomPercent": 41,
+      "bindingWindow": "five_hour",
+      "resetsAt": "2026-12-08T18:29:59Z",
+      "windows": [
+        {
+          "id": "five_hour",
+          "label": "Session",
+          "windowMinutes": 300,
+          "usedPercent": 59,
+          "resetsAt": "2026-12-08T18:29:59Z"
+        },
+        {
+          "id": "seven_day",
+          "label": "Weekly",
+          "windowMinutes": 10080,
+          "usedPercent": 31,
+          "resetsAt": "2026-12-13T04:59:59Z"
+        }
+      ],
+      "extraWindows": [
+        {
+          "id": "claude-weekly-scoped-fable",
+          "label": "Fable only",
+          "windowMinutes": 10080,
+          "usedPercent": 0,
+          "resetsAt": "2026-12-13T05:00:00Z"
+        }
+      ],
+      "error": null
+    },
+    {
+      "tool": "codex",
+      "plan": "prolite",
+      "source": "oauth",
+      "observedAt": "2026-12-08T17:11:53Z",
+      "state": "ok",
+      "headroomPercent": 89,
+      "bindingWindow": "seven_day",
+      "resetsAt": "2026-12-10T16:32:18Z",
+      "windows": [
+        {
+          "id": "seven_day",
+          "label": "Weekly",
+          "windowMinutes": 10080,
+          "usedPercent": 11,
+          "resetsAt": "2026-12-10T16:32:18Z"
+        }
+      ],
+      "extraWindows": [],
+      "error": null
+    }
+  ],
+  "routing": {
+    "validUntil": "2026-12-08T17:26:53Z",
+    "roles": {
+      "lead": {
+        "send": "codex",
+        "why": "Codex 89% free; Claude 41% free, Session resets 18:29"
+      },
+      "worker": {
+        "send": "codex",
+        "why": "Codex 89% free; Claude 41% free, Session resets 18:29"
+      },
+      "reviewer": {
+        "send": "codex",
+        "why": "Codex 89% free; Claude 41% free, Session resets 18:29"
+      }
+    },
+    "summary": "Send new work to Codex. Claude has 41% free until its Session resets at 18:29."
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "schema": "nightwire.subscriptions/v1",
+  "producer": "nightwire",
+  "host": null,
+  "writtenAt": "2026-12-08T17:12:00Z",
+  "codexbarVersion": "0.85.0",
+  "rules": {
+    "nearPercent": 80,
+    "atPercent": 95,
+    "staleAfterSeconds": 900,
+    "expectedWindows": {
+      "claude": [
+        "five_hour",
+        "seven_day"
+      ],
+      "codex": [
+        "seven_day"
+      ]
+    },
+    "roles": {
+      "lead": {
+        "needsHeadroom": 40
+      },
+      "worker": {
+        "needsHeadroom": 25
+      },
+      "reviewer": {
+        "needsHeadroom": 10
+      }
+    }
+  },
+  "tools": [
+    {
+      "tool": "claude",
+      "plan": null,
+      "source": null,
+      "observedAt": null,
+      "state": "unknown",
+      "headroomPercent": null,
+      "bindingWindow": null,
+      "resetsAt": null,
+      "windows": [],
+      "extraWindows": [],
+      "error": "codexbar claude error"
+    },
+    {
+      "tool": "codex",
+      "plan": "prolite",
+      "source": "oauth",
+      "observedAt": "2026-12-08T17:11:53Z",
+      "state": "ok",
+      "headroomPercent": 89,
+      "bindingWindow": "seven_day",
+      "resetsAt": "2026-12-10T16:32:18Z",
+      "windows": [
+        {
+          "id": "seven_day",
+          "label": "Weekly",
+          "windowMinutes": 10080,
+          "usedPercent": 11,
+          "resetsAt": "2026-12-10T16:32:18Z"
+        }
+      ],
+      "extraWindows": [],
+      "error": null
+    }
+  ],
+  "routing": {
+    "validUntil": "2026-12-08T17:26:53Z",
+    "roles": {
+      "lead": {
+        "send": "codex",
+        "why": "Codex 89% free; Claude unknown"
+      },
+      "worker": {
+        "send": "codex",
+        "why": "Codex 89% free; Claude unknown"
+      },
+      "reviewer": {
+        "send": "codex",
+        "why": "Codex 89% free; Claude unknown"
+      }
+    },
+    "summary": "Send new work to Codex. Claude unknown."
+  }
+}

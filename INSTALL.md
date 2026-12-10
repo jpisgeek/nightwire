@@ -168,6 +168,47 @@ shares the panel's settings file, machine and switch. The row logic is in
 `mods/nightwire-exchange/tasks.js`; `node extras/test-tasks.mjs` tests it
 against throwaway Git repos.
 
+## Subscriptions (optional)
+
+The status bar can show how much of your Claude and Codex subscription limits
+is still free, for example `Claude 41% · Codex 89%`, and which tool to start
+new work on. It reads the numbers from
+[CodexBar](https://github.com/steipete/CodexBar). Nightwire does not sign in
+anywhere itself.
+
+1. Install CodexBar from its [official releases](https://github.com/steipete/CodexBar/releases)
+   and sign in to the tools there. Check that `codexbar usage --provider both`
+   works in a terminal.
+2. Create `~/.config/herdr-app/nightwire-subscriptions.json`:
+
+```json
+{ "producer": "nightwire", "intervalSeconds": 300, "timeoutSeconds": 60, "codexbar": "codexbar" }
+```
+
+`producer` says who writes the data:
+
+- `nightwire`: the status bar runs `codexbar usage --provider both --format json --no-color`
+  (and `codexbar --version`) every `intervalSeconds`, and writes the result to
+  `~/.local/state/nightwire/subscriptions.json` (mode 0600). It keeps only
+  the usage windows, reset times and plan names; it drops the account email
+  and other identity fields.
+- `swamp`: another job writes that same file; Nightwire only reads it.
+- `off`, or no settings file: nothing runs and the chip is hidden.
+
+`codexbar` is a command name or an absolute path. An optional `rules` object
+sets the thresholds (`nearPercent` 80, `atPercent` 95), how old data can be
+(`staleAfterSeconds` 900), and the free share each role needs
+(`roles.lead.needsHeadroom` 40, `worker` 25, `reviewer` 10).
+
+The chip shows each tool's free share in green, yellow when near its limit,
+and red at it. It shows a grey `?` when a tool's data is missing or old.
+Click it for the windows, reset times, plan, and the suggested tool for lead,
+worker and reviewer work. With `producer: "nightwire"` and no `codexbar` on
+the PATH, the chip says "Install CodexBar" and links to it. If the data was
+written by a different producer than the settings name, the chip says
+"no data" until the named producer writes. So after you switch producers,
+the chip can show "no data" for up to one interval.
+
 ## Role templates (optional)
 
 `extras/templates` holds `lead`, `worker` and `reviewer` roles for Codex, Claude
