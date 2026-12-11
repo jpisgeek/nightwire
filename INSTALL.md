@@ -107,9 +107,13 @@ workspaces/<to>/in/from-<from>/<handoff>/syn.md | syn-ack.md | ack.md
 workspaces/<id>/out/<project>/...verdict... or ...review...
 ```
 
-A handoff is open with only `syn.md`, claimed with `syn-ack.md`, and closed
-with `ack.md`. A claimed row also shows its lead, such as `t3z on my-studio`,
-from the `terminal` and `host` lines in the frontmatter of `syn-ack.md`. The lead
+A handoff is open with only `syn.md` and claimed with `syn-ack.md`. It is
+closed with `ack.md`, or with a `syn-ack.md` whose frontmatter has
+`status: done`, as the exchange's AGENTS.md says. A `syn-ack.md` with
+`status: declined` keeps the handoff in the open list, shown as declined,
+until the sender writes `ack.md`. A claimed or declined row also shows its
+lead, such as `t3z on my-studio`, from the `terminal` and `host` lines in the
+frontmatter of `syn-ack.md`. The lead
 templates write those lines, so `hc get` can tell whether that lead is still
 live and `hc send` can reach it. A verdict's text comes from a `verdict:` frontmatter line or
 its first line containing PASS or FAIL.
@@ -230,7 +234,9 @@ when its part is done (a worker stays until its worktree is merged). It also
 says which exchange paths to write, so its records show in the Exchange panel.
 A lead claims a brief with its Herdr terminal and host in `syn-ack.md`. Before
 it takes a brief that another lead claimed, it checks that lead with `hc get`,
-and takes the brief only if that lead is gone.
+and takes the brief only if that lead is gone. When the task is done, the lead
+sets `status: done` in `syn-ack.md` with the receipt or its path. It does not
+write `ack.md`: the operator writes that.
 Change it in
 `extras/templates/lead.md` to fit your exchange. Running the script again
 replaces the installed templates with the current ones. The fleet strip shows sub-agents

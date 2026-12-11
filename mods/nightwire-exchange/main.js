@@ -22,9 +22,12 @@
 // Layout it reads (directories appear on first use):
 //   workspaces/<to>/in/from-<from>/<handoff>/syn.md | syn-ack.md | ack.md
 //   workspaces/<id>/out/<project>/<file>   (verdicts: names with "verdict" or "review")
-// A handoff is open with only syn.md, claimed with syn-ack.md, closed with ack.md.
+// A handoff is open with only syn.md and claimed with syn-ack.md. It is
+// closed with ack.md, or with a syn-ack.md whose frontmatter has
+// `status: done`. With `status: declined` it stays in the open list as
+// declined until the sender writes ack.md (claims.js, handoffState).
 // Files may start with frontmatter (from, to, id, status, verdict, ts).
-// A claimed row shows its lead: `terminal` and `host` from syn-ack.md's
+// A claimed or declined row shows its lead: `terminal` and `host` from syn-ack.md's
 // frontmatter (claims.js).
 //
 // Commands, all on the configured machine: git (ls-files, status, log, grep,
@@ -64,7 +67,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, checking, exec, hc, home, layout, readTextFile, theme, window, writeTextFile } from "herdr";
-import { CLAIM_FILES, CLAIM_LINES, leadLabel, parseClaims } from "./claims.js";
+import { CLAIM_FILES, CLAIM_LINES, claimsText, handoffState, leadLabel, parseClaims } from "./claims.js";
 import { CLOSED, TASKS_FILE, closeTask, groups, investigateMessage, opener, parseScan, parseTasks, shellArgs, target } from "./tasks.js";
 
 const CONFIG = "nightwire-exchange.json";
@@ -180,7 +183,8 @@ function onDisk(tracked, changed) {
   return files;
 }
 
-function parseHandoffs(files, touched, changed) {
+// `claims` is parseClaims output: it gives each syn-ack.md's status.
+function parseHandoffs(files, touched, changed, claims) {
   const handoffs = new Map();
   for (const path of files) {
     const parts = path.split("/");
@@ -195,7 +199,7 @@ function parseHandoffs(files, touched, changed) {
   }
   const list = [...handoffs.values()].map((h) => ({
     ...h,
-    state: h.stages.has("ack.md") ? "closed" : h.stages.has("syn-ack.md") ? "claimed" : "open",
+    state: handoffState(h.stages, claims.get(`${h.dir}/syn-ack.md`)),
     latest: `${h.dir}/${STAGES.find((s) => h.stages.has(s))}`,
   }));
   const open = list.filter((h) => h.state !== "closed")
@@ -358,10 +362,10 @@ export default class Exchange extends View {
       const present = [...changed].filter(([, kind]) => kind !== "deleted").map(([p]) => p);
       for (const [p, time] of await this.mtimes(present)) touched.set(p, time);
       const all = onDisk(String(files.stdout).split("\n").filter(Boolean), changed);
-      const handoffs = parseHandoffs(all, touched, changed);
-      // grep exits 1 when no syn-ack.md has these lines: no claims to show.
-      const leads = parseClaims(claims.code === 0 ? String(claims.stdout) : "");
-      for (const h of handoffs.open) if (h.state === "claimed") h.lead = leadLabel(leads.get(`${h.dir}/syn-ack.md`));
+      // Exit 1: no syn-ack.md has these lines. Any other failure is an error.
+      const leads = parseClaims(claimsText(claims));
+      const handoffs = parseHandoffs(all, touched, changed, leads);
+      for (const h of handoffs.open) if (h.state === "claimed" || h.state === "declined") h.lead = leadLabel(leads.get(`${h.dir}/syn-ack.md`));
       // grep exits 1 when nothing matches: no verdict lines, not an error.
       const found = parseVerdicts(all, verdicts.code === 0 ? String(verdicts.stdout) : "", touched, changed);
       this.data = { ...handoffs, verdicts: found, commits: commits.slice(0, COMMITS_SHOWN), branch, changed };
@@ -717,7 +721,7 @@ export default class Exchange extends View {
     if (this.error) view.child(div().text_size(11).text_color(t.ansi1 ?? t.accent).child(this.error));
     const d = this.data;
     if (!d) return view;
-    const stateColor = { open: t.accent, claimed: t.working };
+    const stateColor = { open: t.accent, claimed: t.working, declined: t.blocked ?? t.ansi1 ?? t.accent };
     const kindColor = { pass: t.ansi2 ?? t.done, fail: t.ansi1 ?? t.accent, note: t.dim };
     return view.child(this.strip(t, d)).child(v_flex().id("exchange-scroll").flex_1().min_h(0).overflow_y_scrollbar()
       .when(Boolean(c.tasks), (el) => this.tasksSection(t, el))
