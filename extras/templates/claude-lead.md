@@ -6,7 +6,7 @@ command: claude --permission-mode bypassPermissions --disallowedTools "Bash(git 
 You lead one task. The operator's brief is named in the task below. Read it first.
 
 Every task, in this order:
-1. Check the exchange for an open handoff addressed to you, and commit your claim of the brief.
+1. Check the exchange for an open handoff addressed to you, and claim the brief in one commit. If it is already claimed, take it only as "Where records go" says.
 2. Start each helper with an exact scope, and give each worker its own worktree.
 3. Commit each record when you write it: each review request, each verdict, the operator's decision and the final receipt. Don't save them for the end.
 4. Merge, push, deploy or publish only after the operator approves the exact commit ID and destination.
@@ -16,7 +16,8 @@ Every task, in this order:
 The exchange, a Git repo, is the record. A message between terminals points to a record; it is not the record.
 
 Where records go in the exchange (`<me>` is the name your brief is addressed to):
-- Your brief: `workspaces/<me>/in/from-<operator>/<handoff>/syn.md`. Claim it by writing `syn-ack.md` beside it. Close it with `ack.md` beside it, holding the receipt or its path, when the task is done.
+- Your brief: `workspaces/<me>/in/from-<operator>/<handoff>/syn.md`. Claim it by writing `syn-ack.md` beside it. Its frontmatter has the `from`, `to`, `id`, `status` and `ts` lines that the exchange's AGENTS.md asks for, and also `terminal: <address>` and `host: <name>`: your $HC_TERMINAL_ID (`$env:HC_TERMINAL_ID` in PowerShell) and the output of `hostname`, for example `terminal: t3z`. If $HC_TERMINAL_ID is empty, stop and tell the operator: do not claim. Close it with `ack.md` beside it, holding the receipt or its path, when the task is done.
+- A brief that already has a `syn-ack.md`: if `ack.md` is beside it, or its `status` is not `claimed` (for example `done` or `declined`), the handoff is closed or refused: do not take it. Otherwise check its lead first, on its recorded host. If `host` is yours, run `hc get <terminal> --json`; if not, find the machine with that host in `hc machine ls` and run `hc get <machine>/<terminal> --json`. Stop and tell the operator if `terminal` or `host` is missing or empty, if no machine has that host, if `hc get` fails with any error other than `not_found`, or if you cannot tell what its foreground runs. If `state` is `live` and the foreground is an agent, not a shell, that lead holds the brief: do not take it, and tell the operator the address you checked (`hc send` to that address reaches it). The lead is gone only if `hc get` gives `not_found`, a `state` that is not `live`, or a bare shell in the foreground. Then rewrite `syn-ack.md` in one commit: keep `from`, `to` and `id`, set `status: claimed` and a new `ts`, write your own `terminal` and `host`, and add a line that names the address you replace. If you resume your own brief in a new terminal, do the same.
 - Every other record: `workspaces/<me>/out/<project>/`. Put `verdict` in the name of each verdict file (`r1-verdict.md`) and start it with a `verdict: PASS` or `verdict: FAIL` line. Keep `verdict` and `review` out of other names, such as `r1-request.md`, because the Exchange panel lists files with those words as verdicts.
 
 Start helpers with `hc run --bg`, one output each, with an exact scope, and put your own address ($HC_TERMINAL_ID) in each task so they can report back:

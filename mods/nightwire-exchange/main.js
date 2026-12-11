@@ -24,6 +24,8 @@
 //   workspaces/<id>/out/<project>/<file>   (verdicts: names with "verdict" or "review")
 // A handoff is open with only syn.md, claimed with syn-ack.md, closed with ack.md.
 // Files may start with frontmatter (from, to, id, status, verdict, ts).
+// A claimed row shows its lead: `terminal` and `host` from syn-ack.md's
+// frontmatter (claims.js).
 //
 // Commands, all on the configured machine: git (ls-files, status, log, grep,
 // show), plus stat for the times of uncommitted files and cat to show one.
@@ -62,6 +64,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { appHome, checking, exec, hc, home, layout, readTextFile, theme, window, writeTextFile } from "herdr";
+import { CLAIM_FILES, CLAIM_LINES, leadLabel, parseClaims } from "./claims.js";
 import { CLOSED, TASKS_FILE, closeTask, groups, investigateMessage, opener, parseScan, parseTasks, shellArgs, target } from "./tasks.js";
 
 const CONFIG = "nightwire-exchange.json";
@@ -340,12 +343,13 @@ export default class Exchange extends View {
         return;
       }
       const tasksRead = this.config.tasks ? this.readTasks() : Promise.resolve(null);
-      const [files, status, log, verdicts] = await Promise.all([
+      const [files, status, log, verdicts, claims] = await Promise.all([
         this.git(["ls-files", "--", "workspaces"]),
         this.git(["status", "--porcelain=v1", "-z", "-b", "-uall", "--", "workspaces"]),
         this.git(["log", "-n", "40", "--name-only", "--format=%x1e%h%x09%ct%x09%an%x09%s"]),
         this.git(["grep", "--untracked", "-I", "-n", "-m", "1", "-E", "^verdict:|PASS|FAIL", "--",
           "workspaces/*/out/*verdict*", "workspaces/*/out/*review*"]),
+        this.git(["grep", "--untracked", "-I", "-n", "-E", CLAIM_LINES, "--", CLAIM_FILES]),
       ]);
       if (files.code !== 0) throw new Error(String(files.stderr || "git ls-files failed").trim().split("\n")[0]);
       if (status.code !== 0) throw new Error(String(status.stderr || "git status failed").trim().split("\n")[0]);
@@ -355,6 +359,9 @@ export default class Exchange extends View {
       for (const [p, time] of await this.mtimes(present)) touched.set(p, time);
       const all = onDisk(String(files.stdout).split("\n").filter(Boolean), changed);
       const handoffs = parseHandoffs(all, touched, changed);
+      // grep exits 1 when no syn-ack.md has these lines: no claims to show.
+      const leads = parseClaims(claims.code === 0 ? String(claims.stdout) : "");
+      for (const h of handoffs.open) if (h.state === "claimed") h.lead = leadLabel(leads.get(`${h.dir}/syn-ack.md`));
       // grep exits 1 when nothing matches: no verdict lines, not an error.
       const found = parseVerdicts(all, verdicts.code === 0 ? String(verdicts.stdout) : "", touched, changed);
       this.data = { ...handoffs, verdicts: found, commits: commits.slice(0, COMMITS_SHOWN), branch, changed };
@@ -717,7 +724,7 @@ export default class Exchange extends View {
       .child(this.section(t, "OPEN HANDOFFS", `${d.open.length} open · ${d.closed} closed`))
       .when(d.open.length === 0, (el) => el.child(div().px(6).text_size(11).text_color(t.dim).child("Nothing waiting.")))
       .children(d.open.slice(0, OPEN_SHOWN).map((h, i) => this.row(t, `exchange-handoff-${i}`, h.latest,
-        h.name, `${h.from} → ${h.to}${h.time ? ` · ${ago(h.time)}` : ""}`, h.state, stateColor[h.state],
+        h.name, `${h.from} → ${h.to}${h.lead ? ` · ${h.lead}` : ""}${h.time ? ` · ${ago(h.time)}` : ""}`, h.state, stateColor[h.state],
         h.uncommitted ? "uncommitted" : null)))
       .child(this.section(t, "VERDICTS", null))
       .when(d.verdicts.length === 0, (el) => el.child(div().px(6).text_size(11).text_color(t.dim).child("No verdict files.")))

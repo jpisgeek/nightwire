@@ -26,6 +26,12 @@ desktop session: over plain SSH it reports `headless`.
 The Exchange Tasks logic has its own tests: `node extras/test-tasks.mjs` should
 end with `all passed`.
 
+The claim reading behind the lead shown on a claimed row has its own tests:
+`node extras/test-claims.mjs` should end with `all passed`. It runs the panel's
+`git grep` on sample `syn-ack.md` files in a temporary repo.
+
+*Added with the lead terminal in syn-ack.md.*
+
 *Used for v1.4.3 on the Studio and the Air.*
 
 The subscription chip's logic has its own tests too:

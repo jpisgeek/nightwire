@@ -131,4 +131,22 @@ for agent in claude copilot agy; do
   done
 done
 
+# 7. The claim text in each lead. These checks find the words, not their
+#    meaning, so each name says only what it finds.
+check_re() { if [ -f "$2" ] && grep -qE -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should match: $3)"; fi; }
+for lead in lead claude-lead copilot-lead agy-lead; do
+  L="$HERE/templates/$lead.md"
+  check_re "$lead step 1 mentions one commit for the claim" "$L" '^1\. .*claim the brief in one commit'
+  check_re "$lead brief line mentions the contract frontmatter" "$L" '^- Your brief: .*`from`, `to`, `id`, `status` and `ts` lines'
+  check_re "$lead brief line mentions terminal and host in the frontmatter" "$L" '^- Your brief: .*`terminal: <address>` and `host: <name>`'
+  check_re "$lead brief line names both terminal spellings" "$L" '^- Your brief: .*\$HC_TERMINAL_ID \(`\$env:HC_TERMINAL_ID` in PowerShell\)'
+  check_re "$lead brief line mentions stop on an empty terminal" "$L" '^- Your brief: .*is empty, stop and tell the operator'
+  check_re "$lead takeover line mentions ack.md and a status that is not claimed" "$L" '^- A brief that already has a `syn-ack\.md`: if `ack\.md` is beside it, or its `status` is not `claimed`.*do not take it'
+  check_re "$lead takeover line mentions hc get on the recorded host" "$L" '^- A brief that already has a `syn-ack\.md`: .*hc get <terminal> --json.*hc machine ls.*hc get <machine>/<terminal> --json'
+  check_re "$lead takeover line mentions stop on a missing host or an hc get error" "$L" '^- A brief that already has a `syn-ack\.md`: .*Stop and tell the operator if `terminal` or `host` is missing.*other than `not_found`'
+  check_re "$lead takeover line mentions hc send" "$L" '^- A brief that already has a `syn-ack\.md`: .*`hc send`'
+  check_re "$lead takeover line mentions one commit that rewrites syn-ack.md" "$L" '^- A brief that already has a `syn-ack\.md`: .*rewrite `syn-ack\.md` in one commit: keep `from`, `to` and `id`'
+  check_not "$lead names no separate lead record" "$L" "lead record"
+done
+
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }
