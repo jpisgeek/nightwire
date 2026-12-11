@@ -36,6 +36,7 @@ const FILES = {
   [`${dir("lead-k", "20260101-declined")}/syn-ack.md`]: "---\nfrom: lead-k\nstatus: \"Declined\"\n---\nOut of scope.\n",
   [`${dir("lead-l", "20260101-body-status")}/syn-ack.md`]: "---\nfrom: lead-l\nstatus: claimed\nterminal: t14\n---\nstatus: done in the body does not count\n",
   [`${dir("lead-m", "20260101-no-status")}/syn-ack.md`]: "---\nfrom: lead-m\nterminal: t15\n---\n",
+  [`${dir("lead-o", "20260101-body-only-status")}/syn-ack.md`]: "---\nfrom: lead-o\nterminal: t17\n---\nstatus: done in the body only does not count\n",
   [`${dir("lead-n", "20260101-unknown")}/syn-ack.md`]: "---\nstatus: paused\nterminal: t16\n---\n",
   "workspaces/lead-a/out/20260101-review/r1-verdict.md": "verdict: PASS\nterminal: t7\n",
 };
@@ -100,6 +101,7 @@ same(C.handoffState(stages(...S), claimOf("lead-k", "20260101-declined")), "decl
 same(C.handoffState(stages(...S, "ack.md"), claimOf("lead-k", "20260101-declined")), "closed", "status declined with ack.md: closed");
 same(C.handoffState(stages(...S), claimOf("lead-l", "20260101-body-status")), "claimed", "status done only in the body: claimed");
 same(C.handoffState(stages(...S), claimOf("lead-m", "20260101-no-status")), "claimed", "no status line: claimed");
+same(C.handoffState(stages(...S), claimOf("lead-o", "20260101-body-only-status")), "claimed", "status done only in the body, none in the frontmatter: claimed");
 same(C.handoffState(stages(...S), claimOf("lead-n", "20260101-unknown")), "claimed", "an unknown status: claimed");
 same(C.handoffState(stages(...S), claimOf("lead-e", "20260101-no-frontmatter")), "claimed", "syn-ack.md without frontmatter: claimed");
 same(C.handoffState(stages(...S), undefined), "claimed", "syn-ack.md with no claim lines read: claimed");
