@@ -234,9 +234,9 @@ export function toolEntry(tool, provider, { rules, accounts = {}, now, runErr = 
     const w = windows.find((x) => x.id === id);
     if (!w) return unknown(`missing window ${id}`);
     if (w.usedPercent === null) return unknown(`no usedPercent for ${id}`);
+    // No resetsAt: the share still counts; the reset time shows as unknown.
     const reset = ms(w.resetsAt);
-    if (reset === null) return unknown(`no resetsAt for ${id}`);
-    if (reset < now) return unknown(`${id} reset passed`);
+    if (reset !== null && reset < now) return unknown(`${id} reset passed`);
     if (!binding || w.usedPercent > binding.usedPercent) binding = w; // tie: first in expected order
   }
   const used = binding.usedPercent;
@@ -262,17 +262,23 @@ const labelOf = (t) => t.windows.find((w) => w.id === t.bindingWindow)?.label ??
 const other = (tools, name) => tools.find((t) => t.tool !== name);
 
 // The text for the other tool after a role sends one (v1.1 templates).
+// A tool without a reset time says "reset unknown" (the other producer agrees).
 function otherWhy(o) {
   if (!o || o.state === "unknown") return `${NAMES[o?.tool] ?? "Other"} unknown`;
-  if (o.state === "at") return `${NAMES[o.tool]} at limit, ${labelOf(o)} resets ${hhmm(o.resetsAt)}`;
-  return `${NAMES[o.tool]} ${pct(o.headroomPercent)}% free, ${labelOf(o)} resets ${hhmm(o.resetsAt)}`;
+  const reset = ms(o.resetsAt) === null ? `${labelOf(o)} reset unknown` : `${labelOf(o)} resets ${hhmm(o.resetsAt)}`;
+  if (o.state === "at") return `${NAMES[o.tool]} at limit, ${reset}`;
+  return `${NAMES[o.tool]} ${pct(o.headroomPercent)}% free, ${reset}`;
 }
 function otherSummary(o) {
   if (!o || o.state === "unknown") return `${NAMES[o?.tool] ?? "Other"} unknown.`;
+  if (ms(o.resetsAt) === null) {
+    if (o.state === "at") return `${NAMES[o.tool]} at limit; its ${labelOf(o)} reset time is unknown.`;
+    return `${NAMES[o.tool]} has ${pct(o.headroomPercent)}% free; its ${labelOf(o)} reset time is unknown.`;
+  }
   if (o.state === "at") return `${NAMES[o.tool]} at limit until its ${labelOf(o)} resets at ${hhmm(o.resetsAt)}.`;
   return `${NAMES[o.tool]} has ${pct(o.headroomPercent)}% free until its ${labelOf(o)} resets at ${hhmm(o.resetsAt)}.`;
 }
-// The earliest reset among at and near tools, or null.
+// The earliest reset among at and near tools with a reset time, or null.
 function earliestLimited(tools) {
   return tools.filter((t) => (t.state === "at" || t.state === "near") && ms(t.resetsAt) !== null)
     .sort((a, b) => ms(a.resetsAt) - ms(b.resetsAt))[0] ?? null;

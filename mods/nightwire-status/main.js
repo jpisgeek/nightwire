@@ -221,7 +221,7 @@ export default class JasonNeonStatus extends View {
         box.child(h_flex().pl(10).gap(8).font_family("Geist Mono").text_size(10.5).text_color(t.dim)
           .child(div().w(90).truncate().child(w.label))
           .child(div().w(70).child(w.used === "?" ? "?" : `${w.used}% used`))
-          .child(div().child(w.resetsAt ? `resets ${when(w.resetsAt)}` : "")));
+          .child(div().child(when(w.resetsAt) ? `resets ${when(w.resetsAt)}` : "reset unknown")));
       }
     }
     if (v.paused) return box.child(div().pt(4).border_t_1().border_color(t.border).text_color(t.dim).child(v.mode === "stale" ? `${v.paused}: written ${v.age} ago.` : `${v.paused}.`));

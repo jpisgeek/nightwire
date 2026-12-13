@@ -94,10 +94,33 @@ check(tool(build(claudeUsed(59, 31)), "claude").extraWindows.length === 1 && too
 
 check(S.runError({ result: { code: 0, stdout: "x".repeat(S.MAX_OUTPUT + 1) }, elapsedMs: 5, timeoutMs: 60000 }) === "codexbar output too large", "output over 1 MiB");
 check(S.runError({ result: { code: 0, stdout: "[\uFFFD]" }, elapsedMs: 5, timeoutMs: 60000 }) === "codexbar output not UTF-8", "output that was not UTF-8");
+// A window with a usedPercent but no resetsAt still counts (CodexBar 0.85.0 on
+// the Air gave five_hour usedPercent 47 with no resetsAt). Its reset is unknown.
+{ const d = fixture(); delete d.find((p) => p.provider === "claude").usage.primary.resetsAt;
+  const c = build(d), t = tool(c, "claude");
+  check(t.state === "ok" && t.error === null && t.headroomPercent === 41 && t.bindingWindow === "five_hour" && t.resetsAt === null && t.windows[0].resetsAt === null,
+    "no resetsAt on the binding window: state from usedPercent, resetsAt null");
+  check(c.routing.roles.lead.why === "Codex 89% free; Claude 41% free, Session reset unknown", "why text: the other tool's reset unknown");
+  check(c.routing.summary === "Send new work to Codex. Claude has 41% free; its Session reset time is unknown.", "summary text: the other tool's reset unknown");
+  check(c.routing.validUntil === "2026-12-08T17:26:53Z", "validUntil skips a window without resetsAt"); }
 { const d = fixture(); delete d.find((p) => p.provider === "claude").usage.secondary.resetsAt;
-  unknownCase("missing resetsAt on an expected window", build(d), "claude", /^no resetsAt for seven_day$/); }
+  const t = tool(build(d), "claude");
+  check(t.state === "ok" && t.bindingWindow === "five_hour" && t.resetsAt === "2026-12-08T18:29:59Z", "no resetsAt on a non-binding window: state and reset from the binding window"); }
 { const d = fixture(); d.find((p) => p.provider === "claude").usage.primary.resetsAt = "soon";
-  unknownCase("unparseable resetsAt on an expected window", build(d), "claude", /^no resetsAt for five_hour$/); }
+  const t = tool(build(d), "claude");
+  check(t.state === "ok" && t.resetsAt === null && t.windows[0].resetsAt === null, "unparseable resetsAt counts as no resetsAt"); }
+{ const d = claudeUsed(97, 10, 11); delete d.find((p) => p.provider === "claude").usage.primary.resetsAt;
+  const c = build(d);
+  check(tool(c, "claude").state === "at" && tool(c, "claude").resetsAt === null, "no resetsAt: at from usedPercent");
+  check(c.routing.roles.lead.why === "Codex 89% free; Claude at limit, Session reset unknown", "why text: the other tool at limit, reset unknown");
+  check(c.routing.summary === "Send new work to Codex. Claude at limit; its Session reset time is unknown.", "summary text: the other tool at limit, reset unknown"); }
+{ const d = claudeUsed(85, 10, 96); delete d.find((p) => p.provider === "claude").usage.primary.resetsAt;
+  const c = build(d);
+  check(c.routing.roles.lead.why === "none qualifies; earliest reset Codex Weekly 16:32", "earliest reset skips a tool without a reset time"); }
+{ const d = claudeUsed(85, 10, 11); delete d.find((p) => p.provider === "claude").usage.primary.resetsAt;
+  d.find((p) => p.provider === "codex").usage.secondary.usedPercent = null;
+  const c = build(d);
+  check(c.routing.roles.lead.why === "no current data", "earliest reset with no reset time anywhere: no current data"); }
 { const d = fixture(); delete d.find((p) => p.provider === "claude").usage.primary.windowMinutes;
   const c = build(d); unknownCase("slot without numeric windowMinutes", c, "claude", /^bad window$/);
   check(tool(c, "claude").windows.length === 0 && tool(c, "codex").state === "ok", "a bad window empties that tool's windows only"); }
