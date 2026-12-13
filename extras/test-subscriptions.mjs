@@ -179,6 +179,14 @@ check(cache.routing.validUntil === "2026-12-08T17:26:53Z", "validUntil: the sent
   check(build(d).routing.validUntil === "2026-12-08T17:26:51Z", "validUntil ignores tools no role sends"); }
 check(build(null, { run: { error: "timeout" } }).routing.validUntil === "2026-12-08T17:27:00Z", "validUntil with no tool sent: writtenAt + staleAfterSeconds");
 
+// A sent tool without resetsAt: validUntil uses its observedAt and any reset it has.
+{ const d = claudeUsed(10, 10, 96); const u = d.find((p) => p.provider === "claude").usage; delete u.primary.resetsAt; delete u.secondary.resetsAt;
+  const c = build(d);
+  check(c.routing.roles.lead.send === "claude" && c.routing.validUntil === "2026-12-08T17:26:51Z", "validUntil: a sent tool with no resetsAt uses observedAt + staleAfterSeconds"); }
+{ const d = claudeUsed(10, 10, 96); const u = d.find((p) => p.provider === "claude").usage; delete u.primary.resetsAt; u.secondary.resetsAt = "2026-12-08T17:20:00Z";
+  const c = build(d);
+  check(c.routing.roles.lead.send === "claude" && c.routing.validUntil === "2026-12-08T17:20:00Z", "validUntil: a sent tool's other window reset still counts"); }
+
 // --- Reader states ---
 const settingsOn = JSON.stringify({ producer: "nightwire" });
 const cacheText = JSON.stringify(cache);
