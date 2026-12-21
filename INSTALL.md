@@ -287,8 +287,8 @@ sh extras/deploy-templates.sh --agent claude --agents claude       # claude-* an
 The script checks PATH with `hc exec` on the machine it installs on, so it
 sees the PATH that herdr-core starts templates with there, not your shell's.
 These can differ: a core started without your login profile can have only
-`/usr/bin:/bin`. If the script cannot run `hc exec` there, it stops before it
-writes anything.
+`/usr/bin:/bin`. If the script cannot check PATH with `hc exec` there, it
+stops before it installs anything.
 
 The script never deletes a template. At the end, it checks every template in
 that machine's templates folder, yours too, and reports each CLI that is not on

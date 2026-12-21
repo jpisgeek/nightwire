@@ -67,7 +67,12 @@ case "$AGENT" in
 esac
 
 if [ -n "$AGENTS_SET" ]; then
-  [ -n "$AGENTS" ] || { echo "--agents needs a list, such as --agents codex,claude" >&2; exit 2; }
+  # Names separated by single commas: no spaces and no empty entries.
+  case "$AGENTS" in
+    ""|,*|*,|*,,*|*[!a-z,]*)
+      echo "--agents needs names separated by commas, such as --agents codex,claude, not '$AGENTS'" >&2
+      exit 2 ;;
+  esac
   for a in $(echo "$AGENTS" | tr ',' ' '); do
     case "$a" in
       codex|claude|copilot|agy) ;;
@@ -172,11 +177,14 @@ fi
 
 # Never delete: report installed templates whose CLI is missing, and leave them.
 if ! missing=$(on_target sh -c "$REPORT" sh "$TDIR"); then
-  echo "could not check the installed templates$WHERE with hc exec" >&2
+  echo "installed, but could not check the installed templates$WHERE with hc exec" >&2
   exit 1
 fi
 printf '%s\n' "$missing" | awk -v where="$WHERE" '
-  NF == 2 { if (!($1 in n)) { o[++k] = $1; n[$1] = $2 } else n[$1] = n[$1] ", " $2 }
+  NF >= 2 {
+    t = substr($0, length($1) + 2)
+    if (!($1 in n)) { o[++k] = $1; n[$1] = t } else n[$1] = n[$1] ", " t
+  }
   END { for (i = 1; i <= k; i++) print "not on PATH" where ": " o[i] ", used by " n[o[i]] "; left in place" }'
 
 

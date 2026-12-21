@@ -5,10 +5,11 @@
 set -u
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || { echo "cannot make a temporary folder" >&2; exit 1; }
+[ -n "$TMP" ] && [ -d "$TMP" ] || { echo "cannot make a temporary folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/bin"
+mkdir -p "$TMP/bin" || exit 1
 cat > "$TMP/bin/hc" <<'EOF'
 #!/bin/sh
 # Stand-in hc.
@@ -36,7 +37,9 @@ case "$1" in
   *) echo '{"templates":[]}' ;;
 esac
 EOF
-chmod +x "$TMP/bin/hc"
+chmod +x "$TMP/bin/hc" || exit 1
+# Never reach the real hc.
+[ "$(PATH="$TMP/bin:$PATH" command -v hc)" = "$TMP/bin/hc" ] || { echo "the stand-in hc is not first on PATH" >&2; exit 1; }
 
 failures=0
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
@@ -203,11 +206,14 @@ T=$(home keep)
 seed "$T" copilot-lead "copilot --allow-all-tools"
 seed "$T" my-own "gemini --yolo"
 seed "$T" by-path "/no/such/bin/tool -x"
+seed "$T" "my helper" "gemini --yolo"
 deploy keep
 check "keep: copilot-lead is left as it was" "$T/copilot-lead.md" "old copilot-lead"
 check "keep: my own template is left as it was" "$T/my-own.md" "old my-own"
 check "keep: reports copilot" "$TMP/keep/stdout" "not on PATH: copilot, used by copilot-lead; left in place"
-check "keep: reports any template's CLI" "$TMP/keep/stdout" "not on PATH: gemini, used by my-own; left in place"
+if grep -qxE "not on PATH: gemini, used by (my helper, my-own|my-own, my helper); left in place" "$TMP/keep/stdout"; then
+  pass "keep: reports any template's CLI, and a name with a space"
+else fail "keep: the gemini line should name my-own and my helper"; fi
 check "keep: reports a CLI given by path" "$TMP/keep/stdout" "not on PATH: /no/such/bin/tool, used by by-path; left in place"
 check_not "keep: codex is found" "$TMP/keep/stdout" "not on PATH: codex"
 
@@ -233,12 +239,18 @@ if [ -d "$(home nocheck)" ]; then fail "a failed PATH check should write nothing
 check "a failed PATH check says so" "$TMP/nocheck/stderr" "could not check PATH with hc exec; nothing installed"
 
 # 5. Bad values stop before anything is written.
-for bad in "--agent gemini" "--agent" "--bogus" "--agents gemini" "--agents codex,gemini" "--agents" "--agents="; do
+for bad in "--agent gemini" "--agent" "--bogus" "--agents gemini" "--agents codex,gemini" "--agents" "--agents=" \
+    "--agents codex,,claude" "--agents ,codex" "--agents codex," "--agents=codex,_claude"; do
   name=$(echo "$bad" | tr -c 'a-z' '_')
   # shellcheck disable=SC2086 # split on purpose
   if deploy "bad$name" $bad; then fail "'$bad' should exit non-zero"; else pass "'$bad' exits non-zero"; fi
   if [ -d "$TMP/bad$name/out" ] || [ -d "$TMP/bad$name/home/.config" ]; then fail "'$bad' should write nothing"; else pass "'$bad' writes nothing"; fi
 done
+
+# 5b. A list with a space is refused: the shell would split it into two words.
+if deploy space "--agents" "codex, claude"; then fail "'--agents \"codex, claude\"' should exit non-zero"; else pass "'--agents \"codex, claude\"' exits non-zero"; fi
+check "a list with a space says why" "$TMP/space/stderr" "--agents needs names separated by commas"
+if [ -d "$TMP/space/home/.config" ]; then fail "a list with a space should write nothing"; else pass "a list with a space writes nothing"; fi
 
 # 6. The claude-*, copilot-* and agy-* files hold the same instructions as the plain ones,
 #    apart from the helper template names in the lead.
