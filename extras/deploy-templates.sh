@@ -172,7 +172,7 @@ else
   echo "lead, worker and reviewer were not installed; installed ones are left as they are"
 fi
 if [ -n "$AGENTS_SET" ] && selected codex && [ "$AGENT" != codex ]; then
-  echo "codex has no templates of its own: the plain names run $AGENT"
+  echo "codex has templates only as the plain names; add --agent codex to install them"
 fi
 
 # Never delete: report installed templates whose CLI is missing, and leave them.

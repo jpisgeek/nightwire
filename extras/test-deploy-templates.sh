@@ -198,7 +198,19 @@ check "--agents=claude with --agent=claude: says so" "$TMP/pick2/stdout" "lead, 
 
 clis pick3 local claude
 deploy pick3 --agents codex,claude --agent claude
-check "--agents codex with --agent claude: says codex has no templates" "$TMP/pick3/stdout" "codex has no templates of its own: the plain names run claude"
+check "--agents codex with --agent claude: says how to get the codex plain names" "$TMP/pick3/stdout" "codex has templates only as the plain names; add --agent codex to install them"
+check "--agents codex with --agent claude: lead runs Claude Code" "$(home pick3)/lead.md" "command: claude"
+
+# --agent claude without claude in --agents: an old Codex lead stays, and the
+# script does not say the plain names run claude.
+clis pick4 local codex claude
+seed "$(home pick4)" lead "codex --old"
+deploy pick4 --agent claude --agents codex
+check "--agent claude --agents codex: the old lead is left as it was" "$(home pick4)/lead.md" "old lead"
+check "--agent claude --agents codex: says the plain names were not installed" "$TMP/pick4/stdout" "lead, worker and reviewer were not installed; installed ones are left as they are"
+check "--agent claude --agents codex: skip line names claude" "$TMP/pick4/stdout" "skipped claude-lead, claude-reviewer, claude-worker, lead, reviewer, worker: claude is not in --agents"
+check_not "--agent claude --agents codex: does not say they run claude" "$TMP/pick4/stdout" "run claude"
+check_not "--agent claude --agents codex: claude-lead is skipped" "$TMP/pick4/stdout" "installed claude-lead"
 
 # 4d. Never delete: installed templates whose CLI is missing are reported and kept.
 clis keep local codex
@@ -243,12 +255,14 @@ for bad in "--agent gemini" "--agent" "--bogus" "--agents gemini" "--agents code
     "--agents codex,,claude" "--agents ,codex" "--agents codex," "--agents=codex,_claude"; do
   name=$(echo "$bad" | tr -c 'a-z' '_')
   # shellcheck disable=SC2086 # split on purpose
-  if deploy "bad$name" $bad; then fail "'$bad' should exit non-zero"; else pass "'$bad' exits non-zero"; fi
+  deploy "bad$name" $bad; rc=$?
+  if [ "$rc" -eq 2 ]; then pass "'$bad' exits 2"; else fail "'$bad' should exit 2, not $rc"; fi
   if [ -d "$TMP/bad$name/out" ] || [ -d "$TMP/bad$name/home/.config" ]; then fail "'$bad' should write nothing"; else pass "'$bad' writes nothing"; fi
 done
 
 # 5b. A list with a space is refused: the shell would split it into two words.
-if deploy space "--agents" "codex, claude"; then fail "'--agents \"codex, claude\"' should exit non-zero"; else pass "'--agents \"codex, claude\"' exits non-zero"; fi
+deploy space "--agents" "codex, claude"; rc=$?
+if [ "$rc" -eq 2 ]; then pass "'--agents \"codex, claude\"' exits 2"; else fail "'--agents \"codex, claude\"' should exit 2, not $rc"; fi
 check "a list with a space says why" "$TMP/space/stderr" "--agents needs names separated by commas"
 if [ -d "$TMP/space/home/.config" ]; then fail "a list with a space should write nothing"; else pass "a list with a space writes nothing"; fi
 

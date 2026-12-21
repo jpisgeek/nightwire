@@ -260,8 +260,10 @@ sh extras/deploy-templates.sh --agent agy                # this computer (Antigr
 sh extras/deploy-templates.sh --agent copilot my-studio  # another machine
 ```
 
-The script ends by saying which agent the plain names run. Either way, the
-`claude-`, `copilot-` and `agy-` names still run their own agent.
+When it installs the plain names, the script says which agent they run. When
+it skips them, it says so, and any plain names already installed stay as they
+are. Either way, the `claude-`, `copilot-` and `agy-` names still run their own
+agent.
 
 **Which templates it installs.** There are four families: `codex`, `claude`,
 `copilot` and `agy`. The plain names `lead`, `worker` and `reviewer` belong to
