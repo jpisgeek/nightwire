@@ -11,14 +11,28 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/hc" <<'EOF'
 #!/bin/sh
-# Stand-in hc: `file write [--on M] <path>` stores stdin under $OUT/<M or local>/<path>.
+# Stand-in hc.
+#   file write <path>: stores stdin at <path> (the case's HOME is temporary).
+#   file write --on M <path>: stores stdin at $OUT/M/<path>; $OUT/M plays M's home.
+#   exec [--on M] [--] argv: runs argv with only $CLI/<M or local> and the system
+#     folders on PATH, so the CLIs in that folder are the ones "on PATH" there.
+#     With --on M it runs in $OUT/M. HC_EXEC_FAIL=1 makes it fail.
+#   anything else: an empty template list.
 case "$1" in
   file)
     shift 2
+    if [ "$1" = "--on" ]; then dest="$OUT/$2/$3"; else dest=$1; fi
+    mkdir -p "$(dirname "$dest")"
+    cat > "$dest" ;;
+  exec)
+    shift
+    [ -z "${HC_EXEC_FAIL:-}" ] || { echo "hc: exec failed" >&2; exit 1; }
     on=local
     if [ "$1" = "--on" ]; then on=$2; shift 2; fi
-    mkdir -p "$OUT/$on/$(dirname "$1")"
-    cat > "$OUT/$on/$1" ;;
+    [ "$1" != "--" ] || shift
+    if [ "$1" = hc ]; then echo '{"templates":[]}'; exit 0; fi
+    if [ "$on" != local ]; then mkdir -p "$OUT/$on"; cd "$OUT/$on" || exit 1; fi
+    PATH="$CLI/$on:/usr/bin:/bin" exec "$@" ;;
   *) echo '{"templates":[]}' ;;
 esac
 EOF
@@ -28,29 +42,47 @@ failures=0
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 pass() { echo "ok:   $1"; }
 
-# deploy <case> [args...]: run the script with HOME and OUT in the case's folder.
+# clis <case> <machine or local> [<cli>...]: put stand-in CLIs on that machine's PATH.
+clis() {
+  d="$TMP/$1/cli/$2"; shift 2
+  mkdir -p "$d"
+  for c in "$@"; do printf '#!/bin/sh\n' > "$d/$c"; chmod +x "$d/$c"; done
+}
+ALL="codex claude copilot agy"
+
+# seed <dir> <name> <command>: an already installed template.
+seed() {
+  mkdir -p "$1"
+  printf -- '---\nname: %s\ndescription: old\ncommand: %s\n---\nold %s\n' "$2" "$3" "$2" > "$1/$2.md"
+}
+
+# deploy <case> [args...]: run the script with HOME, OUT and CLI in the case's folder.
 deploy() {
   case_dir="$TMP/$1"; shift
-  mkdir -p "$case_dir/home"
-  HOME="$case_dir/home" OUT="$case_dir/out" PATH="$TMP/bin:$PATH" \
+  mkdir -p "$case_dir/home" "$case_dir/cli/local"
+  HOME="$case_dir/home" OUT="$case_dir/out" CLI="$case_dir/cli" PATH="$TMP/bin:$PATH" \
     sh "$HERE/deploy-templates.sh" "$@" > "$case_dir/stdout" 2> "$case_dir/stderr"
 }
+# home <case>: the case's local templates folder.
+home() { echo "$TMP/$1/home/.config/herdr-core/templates"; }
 
 # has <file> <text>: the file exists and holds a line with that exact text.
 has() { [ -f "$1" ] && grep -qF -- "$2" "$1"; }
 check() { if has "$2" "$3"; then pass "$1"; else fail "$1 ($2 should contain: $3)"; fi; }
 check_not() { if [ -f "$2" ] && ! grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should not contain: $3)"; fi; }
 
-# 1. No option: the plain names run Codex, as before.
+# 1. No option, every CLI on PATH: the plain names run Codex, as before.
+clis default local $ALL
 deploy default
-T="$TMP/default/out/local/$TMP/default/home/.config/herdr-core/templates"
+T=$(home default)
 check "default lead runs Codex" "$T/lead.md" "command: codex"
 check "default reviewer runs Codex" "$T/reviewer.md" "command: codex --no-daemon -s read-only"
 check "claude-lead is installed too" "$T/claude-lead.md" "name: claude-lead"
 
 # 2. --agent claude: the plain names run Claude Code and start plain-named helpers.
+clis claude local $ALL
 deploy claude --agent claude
-T="$TMP/claude/out/local/$TMP/claude/home/.config/herdr-core/templates"
+T=$(home claude)
 check "claude lead keeps the name lead" "$T/lead.md" "name: lead"
 check "claude lead runs Claude Code" "$T/lead.md" "command: claude"
 check "claude lead starts the worker template" "$T/lead.md" "--label role=worker worker \"<task>\""
@@ -64,8 +96,9 @@ check "claude-lead is still installed" "$T/claude-lead.md" "name: claude-lead"
 check "it says which agent the plain names run" "$TMP/claude/stdout" "lead, worker and reviewer run claude"
 
 # 3. --agent copilot: the plain names run Copilot CLI and start plain-named helpers.
+clis copilot local $ALL
 deploy copilot --agent copilot
-T="$TMP/copilot/out/local/$TMP/copilot/home/.config/herdr-core/templates"
+T=$(home copilot)
 check "copilot lead keeps the name lead" "$T/lead.md" "name: lead"
 check "copilot lead runs Copilot" "$T/lead.md" "command: copilot --allow-all-tools"
 check "copilot lead starts the worker template" "$T/lead.md" "--label role=worker worker \"<task>\""
@@ -75,8 +108,9 @@ check "copilot-lead is still installed" "$T/copilot-lead.md" "name: copilot-lead
 check "it says the plain names run copilot" "$TMP/copilot/stdout" "lead, worker and reviewer run copilot"
 
 # 3b. --agent agy: the plain names run Antigravity CLI and start plain-named helpers.
+clis agy local $ALL
 deploy agy --agent agy
-T="$TMP/agy/out/local/$TMP/agy/home/.config/herdr-core/templates"
+T=$(home agy)
 check "agy lead keeps the name lead" "$T/lead.md" "name: lead"
 check "agy lead runs Antigravity CLI" "$T/lead.md" "command: agy --settings "
 check "agy lead runs unattended with always-proceed" "$T/lead.md" "\"toolPermission\":\"always-proceed\""
@@ -105,21 +139,105 @@ for role in lead worker reviewer; do
 done
 
 # 3c. --agent codex is the same as no option.
+clis codex local $ALL
 deploy codex --agent codex
-T="$TMP/codex/out/local/$TMP/codex/home/.config/herdr-core/templates"
+T=$(home codex)
 check "--agent codex lead runs Codex" "$T/lead.md" "command: codex"
 
-# 4. Another machine, with the option first.
-deploy remote --agent claude my-studio
+# 4. Another machine, with the option first. The PATH check runs there:
+#    my-studio has only claude, and this computer has only copilot.
+clis remote my-studio claude
+clis remote local copilot
 T="$TMP/remote/out/my-studio/.config/herdr-core/templates"
+seed "$T" agy-lead "agy --settings '{}'"
+deploy remote --agent claude my-studio
 check "remote lead runs Claude Code" "$T/lead.md" "command: claude"
+check "remote claude-lead is installed" "$T/claude-lead.md" "name: claude-lead"
+if [ -f "$T/copilot-lead.md" ]; then fail "remote copilot-lead should be skipped (copilot is only on this computer)"; else pass "remote PATH check does not use this computer's PATH"; fi
+check "remote skip line names the machine" "$TMP/remote/stdout" "skipped copilot-lead, copilot-reviewer, copilot-worker: copilot is not on PATH on my-studio"
+check "remote agy-lead is left in place" "$T/agy-lead.md" "old agy-lead"
+check "remote report names the machine" "$TMP/remote/stdout" "not on PATH on my-studio: agy, used by agy-lead; left in place"
+if [ -d "$TMP/remote/home/.config" ]; then fail "remote run should write nothing on this computer"; else pass "remote run writes nothing on this computer"; fi
+
+# 4b. Found and skipped: only codex and claude are on PATH.
+clis found local codex claude
+deploy found
+T=$(home found)
+check "found: lead runs Codex" "$T/lead.md" "command: codex"
+check "found: claude-lead is installed" "$T/claude-lead.md" "name: claude-lead"
+for n in copilot-lead copilot-worker copilot-reviewer agy-lead agy-worker agy-reviewer; do
+  if [ -f "$T/$n.md" ]; then fail "found: $n should be skipped"; else pass "found: $n is skipped"; fi
+done
+check "found: one line for copilot" "$TMP/found/stdout" "skipped copilot-lead, copilot-reviewer, copilot-worker: copilot is not on PATH"
+check "found: one line for agy" "$TMP/found/stdout" "skipped agy-lead, agy-reviewer, agy-worker: agy is not on PATH"
+check_not "found: no skip line for claude" "$TMP/found/stdout" "claude is not"
+check_not "found: no report when every installed CLI is found" "$TMP/found/stdout" "not on PATH:"
+
+# 4c. --agents installs exactly the named families, found or not.
+clis pick local codex
+deploy pick --agents claude,agy
+T=$(home pick)
+check "--agents: claude-lead is installed without claude" "$T/claude-lead.md" "name: claude-lead"
+check "--agents: agy-lead is installed without agy" "$T/agy-lead.md" "name: agy-lead"
+for n in copilot-lead lead worker reviewer; do
+  if [ -f "$T/$n.md" ]; then fail "--agents: $n should be skipped"; else pass "--agents: $n is skipped"; fi
+done
+check "--agents: copilot skip says why" "$TMP/pick/stdout" "skipped copilot-lead, copilot-reviewer, copilot-worker: copilot is not in --agents"
+check "--agents: plain names skip says why" "$TMP/pick/stdout" "skipped lead, reviewer, worker: codex is not in --agents"
+check "--agents: reports claude missing" "$TMP/pick/stdout" "not on PATH: claude, used by claude-lead, claude-reviewer, claude-worker; left in place"
+check "--agents: reports agy missing" "$TMP/pick/stdout" "not on PATH: agy, used by agy-lead, agy-reviewer, agy-worker; left in place"
+
+clis pick2 local
+deploy pick2 --agent=claude --agents=claude
+T=$(home pick2)
+check "--agents=claude with --agent=claude: lead runs Claude Code" "$T/lead.md" "command: claude"
+check "--agents=claude with --agent=claude: says so" "$TMP/pick2/stdout" "lead, worker and reviewer run claude"
+
+clis pick3 local claude
+deploy pick3 --agents codex,claude --agent claude
+check "--agents codex with --agent claude: says codex has no templates" "$TMP/pick3/stdout" "codex has no templates of its own: the plain names run claude"
+
+# 4d. Never delete: installed templates whose CLI is missing are reported and kept.
+clis keep local codex
+T=$(home keep)
+seed "$T" copilot-lead "copilot --allow-all-tools"
+seed "$T" my-own "gemini --yolo"
+seed "$T" by-path "/no/such/bin/tool -x"
+deploy keep
+check "keep: copilot-lead is left as it was" "$T/copilot-lead.md" "old copilot-lead"
+check "keep: my own template is left as it was" "$T/my-own.md" "old my-own"
+check "keep: reports copilot" "$TMP/keep/stdout" "not on PATH: copilot, used by copilot-lead; left in place"
+check "keep: reports any template's CLI" "$TMP/keep/stdout" "not on PATH: gemini, used by my-own; left in place"
+check "keep: reports a CLI given by path" "$TMP/keep/stdout" "not on PATH: /no/such/bin/tool, used by by-path; left in place"
+check_not "keep: codex is found" "$TMP/keep/stdout" "not on PATH: codex"
+
+# 4e. The plain names follow --agent, and are skipped like its family.
+clis plain local claude
+T=$(home plain)
+seed "$T" lead "codex --old"
+deploy plain
+check "plain: codex missing, lead is left as it was" "$T/lead.md" "old lead"
+if [ -f "$T/worker.md" ]; then fail "plain: worker should be skipped"; else pass "plain: worker is skipped"; fi
+check "plain: skip line for the plain names" "$TMP/plain/stdout" "skipped lead, reviewer, worker: codex is not on PATH"
+check "plain: says they were not installed" "$TMP/plain/stdout" "lead, worker and reviewer were not installed; installed ones are left as they are"
+check "plain: reports the old lead" "$TMP/plain/stdout" "not on PATH: codex, used by lead; left in place"
+check "plain: claude-lead is installed" "$T/claude-lead.md" "name: claude-lead"
+deploy plain --agent claude
+check "plain --agent claude: lead now runs Claude Code" "$T/lead.md" "command: claude"
+check "plain --agent claude: worker runs Claude Code" "$T/worker.md" "command: claude"
+
+# 4f. If the PATH check fails, nothing is installed.
+clis nocheck local $ALL
+if (HC_EXEC_FAIL=1; export HC_EXEC_FAIL; deploy nocheck); then fail "a failed PATH check should exit non-zero"; else pass "a failed PATH check exits non-zero"; fi
+if [ -d "$(home nocheck)" ]; then fail "a failed PATH check should write nothing"; else pass "a failed PATH check writes nothing"; fi
+check "a failed PATH check says so" "$TMP/nocheck/stderr" "could not check PATH with hc exec; nothing installed"
 
 # 5. Bad values stop before anything is written.
-for bad in "--agent gemini" "--agent" "--bogus"; do
+for bad in "--agent gemini" "--agent" "--bogus" "--agents gemini" "--agents codex,gemini" "--agents" "--agents="; do
   name=$(echo "$bad" | tr -c 'a-z' '_')
   # shellcheck disable=SC2086 # split on purpose
   if deploy "bad$name" $bad; then fail "'$bad' should exit non-zero"; else pass "'$bad' exits non-zero"; fi
-  if [ -d "$TMP/bad$name/out" ]; then fail "'$bad' should write nothing"; else pass "'$bad' writes nothing"; fi
+  if [ -d "$TMP/bad$name/out" ] || [ -d "$TMP/bad$name/home/.config" ]; then fail "'$bad' should write nothing"; else pass "'$bad' writes nothing"; fi
 done
 
 # 6. The claude-*, copilot-* and agy-* files hold the same instructions as the plain ones,

@@ -4,22 +4,35 @@
 # Same-named templates are replaced; others are left alone. Run it on every
 # machine whose agents start helpers.
 #
-# Usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy] [<machine>]
+# Usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy]
+#                                      [--agents a,b] [<machine>]
 #   --agent   which agent CLI the plain names lead, worker and reviewer run
-#             (default codex). The claude-*, copilot-* and agy-* templates are
-#             installed either way and always run Claude Code, Copilot CLI and
-#             Antigravity CLI. Run the script again with another value to switch.
+#             (default codex). Run the script again with another value to switch.
+#   --agents  install exactly these families (codex, claude, copilot, agy),
+#             found on PATH or not. Without it, a family is installed only when
+#             its CLI is on PATH, and each family skipped is printed.
 #   <machine> a name from `hc machine ls` (macOS or Linux); default this computer
+#
+# Families: claude-*, copilot-* and agy-* run Claude Code, Copilot CLI and
+# Antigravity CLI. The plain names lead, worker and reviewer belong to the
+# --agent family: they are installed only when that family is.
+# The PATH check runs through `hc exec` on the target machine, so it sees the
+# PATH herdr-core starts templates with, not your shell's.
+# The script never deletes a template. At the end it reports each installed
+# template whose CLI is not on PATH, and leaves it in place.
 # The Codex templates' instructions do not depend on Codex: to use another
 # agent CLI, change the `command:` line in each file first.
 set -eu
 
 DIR=$(cd "$(dirname "$0")/templates" && pwd)
+FAMILIES="codex claude copilot agy"
 AGENT=codex
+AGENTS=
+AGENTS_SET=
 MACHINE=
 
 usage() {
-  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy] [<machine>]" >&2
+  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy] [--agents a,b] [<machine>]" >&2
   exit 2
 }
 
@@ -31,6 +44,13 @@ while [ $# -gt 0 ]; do
       shift 2 ;;
     --agent=*)
       AGENT=${1#--agent=}
+      shift ;;
+    --agents)
+      [ $# -ge 2 ] || usage
+      AGENTS=$2; AGENTS_SET=1
+      shift 2 ;;
+    --agents=*)
+      AGENTS=${1#--agents=}; AGENTS_SET=1
       shift ;;
     -h|--help) usage ;;
     -*) echo "unknown option: $1" >&2; usage ;;
@@ -46,20 +66,86 @@ case "$AGENT" in
   *) echo "--agent must be codex, claude, copilot or agy, not '$AGENT'" >&2; exit 2 ;;
 esac
 
-put_template() { # put_template <name> < content
-  if [ -n "$MACHINE" ]; then
-    # Remote paths start at that machine's home.
-    hc file write --on "$MACHINE" ".config/herdr-core/templates/$1.md" >/dev/null
-  else
-    hc file write "$HOME/.config/herdr-core/templates/$1.md" >/dev/null
-  fi
-  echo "installed $1${MACHINE:+ on $MACHINE}"
+if [ -n "$AGENTS_SET" ]; then
+  [ -n "$AGENTS" ] || { echo "--agents needs a list, such as --agents codex,claude" >&2; exit 2; }
+  for a in $(echo "$AGENTS" | tr ',' ' '); do
+    case "$a" in
+      codex|claude|copilot|agy) ;;
+      *) echo "--agents takes codex, claude, copilot and agy, not '$a'" >&2; exit 2 ;;
+    esac
+  done
+fi
+
+# on_target <program> [args...]: run it on the target machine through herdr-core.
+on_target() {
+  if [ -n "$MACHINE" ]; then hc exec --on "$MACHINE" -- "$@"; else hc exec -- "$@"; fi
 }
 
+# Remote paths start at that machine's home.
+if [ -n "$MACHINE" ]; then TDIR=.config/herdr-core/templates; else TDIR=$HOME/.config/herdr-core/templates; fi
+WHERE=${MACHINE:+ on $MACHINE}
+
+# Which family CLIs are on the target's PATH. Prints "found <cli>" or "missing <cli>".
+# shellcheck disable=SC2016 # expanded on the target
+PROBE='for c in "$@"; do
+  if command -v "$c" >/dev/null 2>&1; then echo "found $c"; else echo "missing $c"; fi
+done'
+# Each installed template whose CLI (first word of its command: line) is not on PATH.
+# shellcheck disable=SC2016 # expanded on the target
+REPORT='[ -d "$1" ] || exit 0
+for f in "$1"/*.md; do
+  [ -f "$f" ] || continue
+  cli=$(sed -n "s/^command:[[:space:]]*\([^[:space:]]*\).*/\1/p" "$f" | head -n 1)
+  [ -n "$cli" ] || continue
+  command -v "$cli" >/dev/null 2>&1 || echo "$cli $(basename "$f" .md)"
+done'
+
+# shellcheck disable=SC2086 # split on purpose
+if ! probe=$(on_target sh -c "$PROBE" sh $FAMILIES); then
+  echo "could not check PATH$WHERE with hc exec; nothing installed" >&2
+  exit 1
+fi
+FOUND=
+for c in $FAMILIES; do
+  if echo "$probe" | grep -qx "found $c"; then FOUND="$FOUND,$c"
+  elif ! echo "$probe" | grep -qx "missing $c"; then
+    echo "could not check PATH$WHERE with hc exec (no answer for $c); nothing installed" >&2
+    exit 1
+  fi
+done
+
+if [ -n "$AGENTS_SET" ]; then SELECTED=",$AGENTS,"; else SELECTED="$FOUND,"; fi
+selected() { case "$SELECTED" in *",$1,"*) return 0 ;; esac; return 1; }
+reason() { # reason <family>: why it is skipped
+  if [ -n "$AGENTS_SET" ]; then echo "$1 is not in --agents"; else echo "$1 is not on PATH$WHERE"; fi
+}
+
+put_template() { # put_template <name> < content
+  if [ -n "$MACHINE" ]; then
+    hc file write --on "$MACHINE" "$TDIR/$1.md" >/dev/null
+  else
+    hc file write "$TDIR/$1.md" >/dev/null
+  fi
+  echo "installed $1$WHERE"
+}
+
+SKIPS=
+PLAIN=
 for f in "$DIR"/*.md; do
   name=$(basename "$f" .md)
   case "$name" in
+    lead|worker|reviewer) fam=$AGENT ;;
+    *) fam=${name%%-*} ;;
+  esac
+  case "$fam" in
+    codex|claude|copilot|agy)
+      if ! selected "$fam"; then SKIPS="$SKIPS$fam $name
+"; continue; fi ;;
+    *) ;; # not a family template: always installed
+  esac
+  case "$name" in
     lead|worker|reviewer)
+      PLAIN=1
       if [ "$AGENT" != codex ]; then
         # That agent's version under the plain name; its lead starts plain-named helpers.
         sed -E -e "s/^name: $AGENT-/name: /" -e "s/ $AGENT-(worker|reviewer) \"/ \\1 \"/" \
@@ -69,7 +155,30 @@ for f in "$DIR"/*.md; do
   esac
   put_template "$name" < "$f"
 done
-echo "lead, worker and reviewer run $AGENT${MACHINE:+ on $MACHINE}"
+
+# One line for each family skipped, with the reason.
+for fam in $FAMILIES; do
+  names=$(printf '%s' "$SKIPS" | sed -n "s/^$fam //p" | tr '\n' ' ' | sed -e 's/ $//' -e 's/ /, /g')
+  [ -z "$names" ] || echo "skipped $names: $(reason "$fam")"
+done
+if [ -n "$PLAIN" ]; then
+  echo "lead, worker and reviewer run $AGENT$WHERE"
+else
+  echo "lead, worker and reviewer were not installed; installed ones are left as they are"
+fi
+if [ -n "$AGENTS_SET" ] && selected codex && [ "$AGENT" != codex ]; then
+  echo "codex has no templates of its own: the plain names run $AGENT"
+fi
+
+# Never delete: report installed templates whose CLI is missing, and leave them.
+if ! missing=$(on_target sh -c "$REPORT" sh "$TDIR"); then
+  echo "could not check the installed templates$WHERE with hc exec" >&2
+  exit 1
+fi
+printf '%s\n' "$missing" | awk -v where="$WHERE" '
+  NF == 2 { if (!($1 in n)) { o[++k] = $1; n[$1] = $2 } else n[$1] = n[$1] ", " $2 }
+  END { for (i = 1; i <= k; i++) print "not on PATH" where ": " o[i] ", used by " n[o[i]] "; left in place" }'
+
 
 # A template herdr-core cannot use is listed with the reason.
 if [ -n "$MACHINE" ]; then hc exec --on "$MACHINE" hc templates; else hc templates; fi

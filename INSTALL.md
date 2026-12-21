@@ -247,7 +247,8 @@ templates run Codex by default.
 `claude-lead`, `claude-worker` and `claude-reviewer` are the same three roles
 run by Claude Code, `copilot-lead`, `copilot-worker` and `copilot-reviewer`
 run them with GitHub Copilot CLI, and `agy-lead`, `agy-worker` and `agy-reviewer`
-run them with Antigravity CLI (`agy`). The script installs all of them. A lead starts
+run them with Antigravity CLI (`agy`). The script installs a family only when its CLI
+is on that machine's PATH (see below). A lead starts
 helpers of its own agent, and can start a helper of another agent by its
 template name. To make the plain names `lead`, `worker` and `reviewer` run
 Claude Code, Copilot or Antigravity instead of Codex, add `--agent claude`,
@@ -261,6 +262,43 @@ sh extras/deploy-templates.sh --agent copilot my-studio  # another machine
 
 The script ends by saying which agent the plain names run. Either way, the
 `claude-`, `copilot-` and `agy-` names still run their own agent.
+
+**Which templates it installs.** There are four families: `codex`, `claude`,
+`copilot` and `agy`. The plain names `lead`, `worker` and `reviewer` belong to
+the `--agent` family (default `codex`); `codex` has no other templates.
+By default the script installs a family only when its CLI is on PATH,
+and prints one line for each family it skips:
+
+```text
+skipped copilot-lead, copilot-reviewer, copilot-worker: copilot is not on PATH
+skipped lead, reviewer, worker: codex is not on PATH
+lead, worker and reviewer were not installed; installed ones are left as they are
+```
+
+So with the default `--agent codex`, a machine without Codex gets no plain
+names. Give `--agent` the CLI it has, such as `--agent claude`. To choose the
+families yourself, found or not, use `--agents`:
+
+```sh
+sh extras/deploy-templates.sh --agents claude,copilot              # only these two
+sh extras/deploy-templates.sh --agent claude --agents claude       # claude-* and the plain names
+```
+
+The script checks PATH with `hc exec` on the machine it installs on, so it
+sees the PATH that herdr-core starts templates with there, not your shell's.
+These can differ: a core started without your login profile can have only
+`/usr/bin:/bin`. If the script cannot run `hc exec` there, it stops before it
+writes anything.
+
+The script never deletes a template. At the end, it checks every template in
+that machine's templates folder, yours too, and reports each CLI that is not on
+PATH, with the templates that use it:
+
+```text
+not on PATH: agy, used by agy-lead, agy-reviewer, agy-worker; left in place
+```
+
+To remove one, delete its file from `~/.config/herdr-core/templates`.
 
 Codex's leads and workers ask you before they act. The Claude Code, Copilot and
 Antigravity leads and workers don't: they run without prompts, so a lead can
