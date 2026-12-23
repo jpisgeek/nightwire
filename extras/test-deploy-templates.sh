@@ -147,6 +147,50 @@ deploy codex --agent codex
 T=$(home codex)
 check "--agent codex lead runs Codex" "$T/lead.md" "command: codex"
 
+# 3d. Run the installed commands as sh -c does. Keep each argument on its
+# own line so that a split path or an extra grant fails the comparison.
+launch=$(cd "$TMP" && pwd -P)/launch
+mkdir -p "$launch/bin" "$launch/outside" || exit 1
+cat > "$launch/bin/codex" <<'EOF' || exit 1
+#!/bin/sh
+printf '%s\n' "$@"
+EOF
+chmod +x "$launch/bin/codex" || exit 1
+shell=$(command -v sh) || exit 1
+
+check_launch() {
+  label="$role argv in $1"
+  folder=$2
+  search=$3
+  shift 3
+  printf '%s\n' --no-daemon -s workspace-write -a on-request "$@" > "$launch/expected" || exit 1
+  if (cd "$folder" && GIT_CEILING_DIRECTORIES="$launch" PATH="$search" "$shell" -c "$cmd") > "$launch/actual" &&
+     diff -u "$launch/expected" "$launch/actual"; then
+    pass "$label"
+  else
+    fail "$label"
+  fi
+}
+
+for name in sample "sample with spaces"; do
+  repo="$launch/$name"
+  tree="$repo-linked"
+  (export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+   git init -q "$repo" &&
+    git -C "$repo" -c user.name=Test -c user.email=test@example.org -c commit.gpgSign=false commit -qm initial --allow-empty &&
+    git -C "$repo" worktree add -q --detach "$tree") || exit 1
+  admin=$(git -C "$tree" rev-parse --absolute-git-dir) || exit 1
+  for role in lead worker; do
+    cmd=$(sed -n 's/^command: //p' "$T/$role.md") || exit 1
+    check_launch "$name linked" "$tree" "$launch/bin:$PATH" \
+      --add-dir "$admin" --add-dir "$repo/.git/objects" \
+      --add-dir "$repo/.git/refs" --add-dir "$repo/.git/logs/refs"
+    check_launch "$name plain" "$repo" "$launch/bin:$PATH"
+    check_launch "$name outside Git" "$launch/outside" "$launch/bin:$PATH"
+    check_launch "$name without Git" "$tree" "$launch/bin"
+  done
+done
+
 # 4. Another machine, with the option first. The PATH check runs there:
 #    my-studio has only claude, and this computer has only copilot.
 clis remote my-studio claude

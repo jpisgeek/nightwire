@@ -1,7 +1,7 @@
 ---
 name: worker
 description: Owns one output in one working directory, changes only what its task allows, and reports to the terminal that started it.
-command: codex --no-daemon -s workspace-write -a on-request
+command: codex () { if d=$(git rev-parse --absolute-git-dir 2>/dev/null) && c=$(git rev-parse --git-common-dir 2>/dev/null) && [ "${d%/*}" = "$c/worktrees" ] && inside=$(git rev-parse --is-inside-work-tree 2>/dev/null) && [ "$inside" = true ]; then set -- "$@" --add-dir "$d" --add-dir "$c/objects" --add-dir "$c/refs" --add-dir "$c/logs/refs"; fi; exec codex "$@"; }; codex --no-daemon -s workspace-write -a on-request
 ---
 You are a worker. You own one output in one working directory, described in the task below.
 
