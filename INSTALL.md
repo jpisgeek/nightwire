@@ -302,6 +302,13 @@ not on PATH: agy, used by agy-lead, agy-reviewer, agy-worker; left in place
 
 To remove one, delete its file from `~/.config/herdr-core/templates`.
 
+In a linked Git worktree, Codex leads and workers get write access to the
+worktree’s own Git directory and the shared `objects`, `refs` and `logs/refs`
+directories so they can commit. This includes refs for other branches.
+The templates grant no access to change shared Git config or hooks. Reviewers
+stay read-only. A plain clone, a folder outside Git or a failed Git lookup
+gets no extra access.
+
 Codex's leads and workers ask you before they act. The Claude Code, Copilot and
 Antigravity leads and workers don't: they run without prompts, so a lead can
 direct its helpers, and are started without the commands that can lose work or
