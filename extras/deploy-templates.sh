@@ -5,7 +5,7 @@
 # machine whose agents start helpers.
 #
 # Usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy]
-#                                      [--agents a,b] [<machine>]
+#                                      [--agents a,b] [--codex-commits] [<machine>]
 #   --agent   which agent CLI the plain names lead, worker and reviewer run
 #             (default codex). Run the script again with another value to switch.
 #   --agents  install exactly these families (codex, claude, copilot, agy),
@@ -28,16 +28,18 @@ DIR=$(cd "$(dirname "$0")/templates" && pwd)
 FAMILIES="codex claude copilot agy"
 AGENT=codex
 AGENTS=
+CODEX_COMMITS=
 AGENTS_SET=
 MACHINE=
 
 usage() {
-  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy] [--agents a,b] [<machine>]" >&2
+  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy] [--agents a,b] [--codex-commits] [<machine>]" >&2
   exit 2
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --codex-commits) CODEX_COMMITS=1; shift ;;
     --agent)
       [ $# -ge 2 ] || usage
       AGENT=$2
@@ -134,6 +136,9 @@ put_template() { # put_template <name> < content
   echo "installed $1$WHERE"
 }
 
+# Kept once here; only opted-in Codex lead and worker installs use it.
+CODEX_COMMAND='codex () { if d=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --absolute-git-dir) 2>/dev/null) && [ -f "$d/commondir" ] && c=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --path-format=absolute --git-common-dir) 2>/dev/null) && inside=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --is-inside-work-tree) 2>/dev/null) && [ "$inside" = true ] && [ "${d%/*}" = "$c/worktrees" ] && mkdir -p "$c/logs/refs" && [ -d "$c/objects" ] && [ -d "$c/refs" ]; then set -- --add-dir "$d" --add-dir "$c/objects" --add-dir "$c/refs" --add-dir "$c/logs/refs" "$@"; fi; command codex "$@"; }; codex --no-daemon -s workspace-write -a on-request'
+
 SKIPS=
 PLAIN=
 for f in "$DIR"/*.md; do
@@ -158,7 +163,11 @@ for f in "$DIR"/*.md; do
         continue
       fi ;;
   esac
-  put_template "$name" < "$f"
+  if [ -n "$CODEX_COMMITS" ] && [ "$fam" = codex ] && { [ "$name" = lead ] || [ "$name" = worker ]; }; then
+    awk -v cmd="$CODEX_COMMAND" '/^command:/ { print "command: " cmd; next } { print }' "$f" | put_template "$name"
+  else
+    put_template "$name" < "$f"
+  fi
 done
 
 # One line for each family skipped, with the reason.

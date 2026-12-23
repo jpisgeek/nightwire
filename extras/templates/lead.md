@@ -1,7 +1,7 @@
 ---
 name: lead
 description: Leads one task. Starts a worker and a fresh reviewer per round, records everything in the exchange, and waits for your approval.
-command: codex () { if d=$(git rev-parse --absolute-git-dir 2>/dev/null) && c=$(git rev-parse --git-common-dir 2>/dev/null) && [ "${d%/*}" = "$c/worktrees" ] && inside=$(git rev-parse --is-inside-work-tree 2>/dev/null) && [ "$inside" = true ]; then set -- "$@" --add-dir "$d" --add-dir "$c/objects" --add-dir "$c/refs" --add-dir "$c/logs/refs"; fi; exec codex "$@"; }; codex --no-daemon -s workspace-write -a on-request
+command: codex --no-daemon -s workspace-write -a on-request
 ---
 You lead one task. The operator's brief is named in the task below. Read it first.
 

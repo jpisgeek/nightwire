@@ -147,6 +147,11 @@ deploy codex --agent codex
 T=$(home codex)
 check "--agent codex lead runs Codex" "$T/lead.md" "command: codex"
 
+check_not "default has no grant" "$T/lead.md" "--add-dir"
+clis commits local $ALL
+deploy commits --codex-commits
+T=$(home commits)
+
 # 3d. Run the installed commands as sh -c does. Keep each argument on its
 # own line so that a split path or an extra grant fails the comparison.
 launch=$(cd "$TMP" && pwd -P)/launch
@@ -163,7 +168,7 @@ check_launch() {
   folder=$2
   search=$3
   shift 3
-  printf '%s\n' --no-daemon -s workspace-write -a on-request "$@" > "$launch/expected" || exit 1
+  printf '%s\n' "$@" --no-daemon -s workspace-write -a on-request > "$launch/expected" || exit 1
   if (cd "$folder" && GIT_CEILING_DIRECTORIES="$launch" PATH="$search" "$shell" -c "$cmd") > "$launch/actual" &&
      diff -u "$launch/expected" "$launch/actual"; then
     pass "$label"
@@ -172,19 +177,32 @@ check_launch() {
   fi
 }
 
-for name in sample "sample with spaces"; do
+for name in sample "sample with spaces" bare; do
   repo="$launch/$name"
   tree="$repo-linked"
   (export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
    git init -q "$repo" &&
     git -C "$repo" -c user.name=Test -c user.email=test@example.org -c commit.gpgSign=false commit -qm initial --allow-empty &&
     git -C "$repo" worktree add -q --detach "$tree") || exit 1
+  if [ "$name" = bare ]; then
+    git clone -q --bare "$repo" "$repo-bare" || exit 1
+    repo="$repo-bare"
+    tree="$repo-linked"
+    git -C "$repo" worktree add -q --detach "$tree" || exit 1
+  fi
+  common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir)
   admin=$(git -C "$tree" rev-parse --absolute-git-dir) || exit 1
   for role in lead worker; do
     cmd=$(sed -n 's/^command: //p' "$T/$role.md") || exit 1
     check_launch "$name linked" "$tree" "$launch/bin:$PATH" \
-      --add-dir "$admin" --add-dir "$repo/.git/objects" \
-      --add-dir "$repo/.git/refs" --add-dir "$repo/.git/logs/refs"
+      --add-dir "$admin" --add-dir "$common/objects" \
+      --add-dir "$common/refs" --add-dir "$common/logs/refs"
+    mkdir -p "$tree/sub"
+    check_launch "$name subfolder" "$tree/sub" "$launch/bin:$PATH" \
+      --add-dir "$admin" --add-dir "$common/objects" --add-dir "$common/refs" --add-dir "$common/logs/refs"
+    GIT_DIR="$admin"; export GIT_DIR
+    check_launch "$name environment outside" "$launch/outside" "$launch/bin:$PATH"
+    unset GIT_DIR
     check_launch "$name plain" "$repo" "$launch/bin:$PATH"
     check_launch "$name outside Git" "$launch/outside" "$launch/bin:$PATH"
     check_launch "$name without Git" "$tree" "$launch/bin"
