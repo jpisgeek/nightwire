@@ -209,6 +209,31 @@ for name in sample "sample with spaces" bare; do
   done
 done
 
+# The launch must become codex, not its parent: a kill has to reach it.
+cat > "$launch/bin/codex" <<'EOF' || exit 1
+#!/bin/sh
+echo $$
+EOF
+for sh_name in sh dash bash zsh; do
+  other=$(command -v "$sh_name") || continue
+  (cd "$launch/sample-linked" && PATH="$launch/bin:$PATH" exec "$other" -c "$cmd") > "$launch/pid" &
+  started=$!
+  wait "$started"
+  if [ "$(cat "$launch/pid")" = "$started" ]; then pass "$sh_name: codex replaces the shell"
+  else fail "$sh_name: codex runs as pid $(cat "$launch/pid"), started as $started"; fi
+done
+
+# 3e. The option says so when it has nothing to change, and a run without it takes it back.
+clis commits-claude local $ALL
+deploy commits-claude --codex-commits --agent claude
+check "option without a Codex lead says so" "$TMP/commits-claude/stdout" "--codex-commits changed nothing"
+check_not "option with a Codex lead does not" "$TMP/commits/stdout" "changed nothing"
+check_not "Claude lead gets no Codex folders" "$(home commits-claude)/lead.md" "--add-dir"
+check "the grant is installed" "$T/worker.md" "--add-dir"
+check_not "reviewer gets no grant" "$T/reviewer.md" "--add-dir"
+deploy commits
+check_not "a run without the option takes the grant back" "$T/worker.md" "--add-dir"
+
 # 4. Another machine, with the option first. The PATH check runs there:
 #    my-studio has only claude, and this computer has only copilot.
 clis remote my-studio claude

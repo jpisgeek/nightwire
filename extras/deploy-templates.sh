@@ -8,6 +8,10 @@
 #                                      [--agents a,b] [--codex-commits] [<machine>]
 #   --agent   which agent CLI the plain names lead, worker and reviewer run
 #             (default codex). Run the script again with another value to switch.
+#   --codex-commits
+#             let the installed Codex lead and worker commit in a linked
+#             worktree. Read the risk in INSTALL.md first. Run the script again
+#             without it to take that back.
 #   --agents  install exactly these families (codex, claude, copilot, agy),
 #             found on PATH or not. Without it, a family is installed only when
 #             its CLI is on PATH, and each family skipped is printed.
@@ -29,6 +33,7 @@ FAMILIES="codex claude copilot agy"
 AGENT=codex
 AGENTS=
 CODEX_COMMITS=
+GRANTED=
 AGENTS_SET=
 MACHINE=
 
@@ -137,7 +142,9 @@ put_template() { # put_template <name> < content
 }
 
 # Kept once here; only opted-in Codex lead and worker installs use it.
-CODEX_COMMAND='codex () { if d=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --absolute-git-dir) 2>/dev/null) && [ -f "$d/commondir" ] && c=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --path-format=absolute --git-common-dir) 2>/dev/null) && inside=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --is-inside-work-tree) 2>/dev/null) && [ "$inside" = true ] && [ "${d%/*}" = "$c/worktrees" ] && mkdir -p "$c/logs/refs" && [ -d "$c/objects" ] && [ -d "$c/refs" ]; then set -- --add-dir "$d" --add-dir "$c/objects" --add-dir "$c/refs" --add-dir "$c/logs/refs" "$@"; fi; command codex "$@"; }; codex --no-daemon -s workspace-write -a on-request'
+# "exec /usr/bin/env" makes Codex replace the shell, so a kill reaches it, and does not
+# run the function again (a plain "exec codex" does in zsh).
+CODEX_COMMAND='codex () { if d=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --absolute-git-dir) 2>/dev/null) && [ -f "$d/commondir" ] && c=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --path-format=absolute --git-common-dir) 2>/dev/null) && inside=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; git rev-parse --is-inside-work-tree) 2>/dev/null) && [ "$inside" = true ] && [ "${d%/*}" = "$c/worktrees" ] && mkdir -p "$c/logs/refs" 2>/dev/null && [ -d "$c/objects" ] && [ -d "$c/refs" ]; then set -- --add-dir "$d" --add-dir "$c/objects" --add-dir "$c/refs" --add-dir "$c/logs/refs" "$@"; fi; exec /usr/bin/env codex "$@"; }; codex --no-daemon -s workspace-write -a on-request'
 
 SKIPS=
 PLAIN=
@@ -164,11 +171,16 @@ for f in "$DIR"/*.md; do
       fi ;;
   esac
   if [ -n "$CODEX_COMMITS" ] && [ "$fam" = codex ] && { [ "$name" = lead ] || [ "$name" = worker ]; }; then
+    GRANTED=1
     awk -v cmd="$CODEX_COMMAND" '/^command:/ { print "command: " cmd; next } { print }' "$f" | put_template "$name"
   else
     put_template "$name" < "$f"
   fi
 done
+
+if [ -n "$CODEX_COMMITS" ] && [ -z "$GRANTED" ]; then
+  echo "--codex-commits changed nothing: no Codex lead or worker was installed$WHERE"
+fi
 
 # One line for each family skipped, with the reason.
 for fam in $FAMILIES; do

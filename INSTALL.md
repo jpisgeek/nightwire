@@ -308,9 +308,11 @@ write access to the worktree's own Git directory and the shared `objects`,
 `refs` and `logs/refs` directories, creating `logs/refs` if needed. The agent
 can change shared object data and move other branches. It can also change
 which hooks and settings Git uses in that worktree, so a Git command you run
-there could run its code. Codex prints a harmless `packed-refs.lock` error
-after a successful commit. Reviewers remain read-only; plain clones, folders
-outside Git and failed Git lookups get no extra access.
+there could run its code. Git prints a harmless `packed-refs.lock` error
+after a successful commit; deleting a branch and `git gc` still fail.
+Reviewers remain read-only; plain clones, folders outside Git and failed Git
+lookups get no extra access. To take the access back, run the script again
+without the flag, with the Codex templates included.
 
 Codex's leads and workers ask you before they act. The Claude Code, Copilot and
 Antigravity leads and workers don't: they run without prompts, so a lead can
