@@ -46,6 +46,18 @@ samples go in the same folder with the email replaced by `user@example.com`.
 
 *Added with the subscription chip.*
 
+The agent panels show a Pi agent as they show a Claude Code agent:
+`node extras/test-agent-status-pi.mjs` should end with `all passed`. It loads
+the agent list, fleet, pane header and sidebar mods unchanged, with stand-ins
+for their `herdr` and `gpui` imports, and draws the same idle, working, done,
+blocked, error and finished records with app `pi` and app `claude-code`. The
+two must draw the same, apart from the program's name and icon.
+`sh extras/test-deploy-templates.sh` covers the `pi` family too: found and
+missing, `--agents pi`, `--agent pi` without a lead, and the never-delete
+report.
+
+*Added with the Pi worker and reviewer templates.*
+
 ## 2. Drive the layout headlessly
 
 `herdr-app do` runs the same commands the buttons run, so you can walk the

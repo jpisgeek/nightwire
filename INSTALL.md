@@ -219,7 +219,8 @@ the chip can show "no data" for up to one interval.
 ## Role templates (optional)
 
 `extras/templates` holds `lead`, `worker` and `reviewer` roles for Codex, Claude
-Code, Copilot CLI and Antigravity CLI (`agy`). The roles follow the same exchange workflow. Install them on each
+Code, Copilot CLI and Antigravity CLI (`agy`), and `worker` and `reviewer` roles
+for Pi. The roles follow the same exchange workflow. Install them on each
 machine whose agents start helpers:
 
 ```sh
@@ -247,26 +248,35 @@ templates run Codex by default.
 `claude-lead`, `claude-worker` and `claude-reviewer` are the same three roles
 run by Claude Code, `copilot-lead`, `copilot-worker` and `copilot-reviewer`
 run them with GitHub Copilot CLI, and `agy-lead`, `agy-worker` and `agy-reviewer`
-run them with Antigravity CLI (`agy`). The script installs a family only when its CLI
+run them with Antigravity CLI (`agy`). `pi-worker` and `pi-reviewer` run two
+of them with Pi; Pi has no lead template. The script installs a family only when its CLI
 is on that machine's PATH (see below). A lead starts
 helpers of its own agent, and can start a helper of another agent by its
 template name. To make the plain names `lead`, `worker` and `reviewer` run
 Claude Code, Copilot or Antigravity instead of Codex, add `--agent claude`,
-`--agent copilot` or `--agent agy`; run it again with `--agent codex` (the default) to switch back:
+`--agent copilot` or `--agent agy`; run it again with `--agent codex` (the default) to switch back.
+`--agent pi` installs only `worker` and `reviewer`, and leaves an installed
+`lead` as it is:
 
 ```sh
 sh extras/deploy-templates.sh --agent claude             # this computer
 sh extras/deploy-templates.sh --agent agy                # this computer (Antigravity CLI)
 sh extras/deploy-templates.sh --agent copilot my-studio  # another machine
+sh extras/deploy-templates.sh --agent pi                 # worker and reviewer only
 ```
 
 When it installs the plain names, the script says which agent they run. When
 it skips them, it says so, and any plain names already installed stay as they
-are. Either way, the `claude-`, `copilot-` and `agy-` names still run their own
-agent.
+are. Either way, the `claude-`, `copilot-`, `agy-` and `pi-` names still run their own
+agent. With `--agent pi` it says:
 
-**Which templates it installs.** There are four families: `codex`, `claude`,
-`copilot` and `agy`. The plain names `lead`, `worker` and `reviewer` belong to
+```text
+lead was not installed: pi has no lead template; an installed lead stays as it is
+worker and reviewer run pi; lead is left as it is
+```
+
+**Which templates it installs.** There are five families: `codex`, `claude`,
+`copilot`, `agy` and `pi`. The plain names `lead`, `worker` and `reviewer` belong to
 the `--agent` family (default `codex`); `codex` has no other templates.
 By default the script installs a family only when its CLI is on PATH,
 and prints one line for each family it skips:
@@ -338,6 +348,17 @@ Windows 11 24H2 with the August 2026 update or later; on older builds it has no
 effect.) These are tool rules, not a sandbox: a worker can still change files
 outside its worktree. Use Codex where you need a sandbox.
 
+Pi has no sandbox, no permission prompts and no deny rules. `pi-worker`
+(`pi --no-approve`) can run any command your user can, so run it only in a
+disposable VM or container. `--no-approve` skips Pi's project-trust question
+and does not approve the project's `.pi` content. `pi-reviewer` starts Pi with
+only its `read`, `grep`, `find` and `ls` tools, and with no extensions, skills,
+prompt templates or MCP servers. Pi's tool list limits it, not a sandbox. It
+cannot run `git` or `hc`, so the lead gives it the full commit ID, the diff as
+a file and a folder that holds that commit. It prints its verdict on its
+screen, and the lead reads it with `hc read`. Herdr templates cannot pass a
+model or other start arguments, so Pi uses the model in its own settings.
+
 One Herdr space per project, with its lead in its own tab. Start the lead
 from inside the project's space, in the project's repo or a worktree, never
 in the exchange: agents reach exchange records by path. If you started it
@@ -366,6 +387,10 @@ Known limits:
 - Copilot's shell check reads `hc kill <t>` as the system `kill` and blocks it.
   A Copilot lead lists the helpers it could not end; they end when the lead ends.
 - Copilot commits only with its own `Co-authored-by: Copilot` line.
+- Pi must report its status to Herdr. If you set `PI_PROGRAM_STATUS=0`, a Pi
+  helper's first message is not sent.
+- End a Pi helper with `hc kill <t>`. A `/quit` sent with `hc send` arrives
+  wrapped in hc tags, so Pi does not read it as a command.
 
 `sh extras/test-deploy-templates.sh` checks the script against a stand-in
 `hc`, without touching your templates.

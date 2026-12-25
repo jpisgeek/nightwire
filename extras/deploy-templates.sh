@@ -4,22 +4,25 @@
 # Same-named templates are replaced; others are left alone. Run it on every
 # machine whose agents start helpers.
 #
-# Usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy]
+# Usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy|pi]
 #                                      [--agents a,b] [--codex-commits] [<machine>]
 #   --agent   which agent CLI the plain names lead, worker and reviewer run
 #             (default codex). Run the script again with another value to switch.
+#             Pi has no lead template: --agent pi installs only worker and
+#             reviewer, and leaves an installed lead as it is.
 #   --codex-commits
 #             let the installed Codex lead and worker commit in a linked
 #             worktree. Read the risk in INSTALL.md first. Run the script again
 #             without it to take that back.
-#   --agents  install exactly these families (codex, claude, copilot, agy),
+#   --agents  install exactly these families (codex, claude, copilot, agy, pi),
 #             found on PATH or not. Without it, a family is installed only when
 #             its CLI is on PATH, and each family skipped is printed.
 #   <machine> a name from `hc machine ls` (macOS or Linux); default this computer
 #
-# Families: claude-*, copilot-* and agy-* run Claude Code, Copilot CLI and
-# Antigravity CLI. The plain names lead, worker and reviewer belong to the
-# --agent family: they are installed only when that family is.
+# Families: claude-*, copilot-*, agy-* and pi-* run Claude Code, Copilot CLI,
+# Antigravity CLI and Pi. Pi has only pi-worker and pi-reviewer. The plain
+# names lead, worker and reviewer belong to the --agent family: they are
+# installed only when that family is, and only for the roles it has.
 # The PATH check runs through `hc exec` on the target machine, so it sees the
 # PATH herdr-core starts templates with, not your shell's.
 # The script never deletes a template. At the end it reports each installed
@@ -29,7 +32,7 @@
 set -eu
 
 DIR=$(cd "$(dirname "$0")/templates" && pwd)
-FAMILIES="codex claude copilot agy"
+FAMILIES="codex claude copilot agy pi"
 AGENT=codex
 AGENTS=
 CODEX_COMMITS=
@@ -38,7 +41,7 @@ AGENTS_SET=
 MACHINE=
 
 usage() {
-  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy] [--agents a,b] [--codex-commits] [<machine>]" >&2
+  echo "usage: sh extras/deploy-templates.sh [--agent codex|claude|copilot|agy|pi] [--agents a,b] [--codex-commits] [<machine>]" >&2
   exit 2
 }
 
@@ -69,8 +72,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$AGENT" in
-  codex|claude|copilot|agy) ;;
-  *) echo "--agent must be codex, claude, copilot or agy, not '$AGENT'" >&2; exit 2 ;;
+  codex|claude|copilot|agy|pi) ;;
+  *) echo "--agent must be codex, claude, copilot, agy or pi, not '$AGENT'" >&2; exit 2 ;;
 esac
 
 if [ -n "$AGENTS_SET" ]; then
@@ -82,8 +85,8 @@ if [ -n "$AGENTS_SET" ]; then
   esac
   for a in $(echo "$AGENTS" | tr ',' ' '); do
     case "$a" in
-      codex|claude|copilot|agy) ;;
-      *) echo "--agents takes codex, claude, copilot and agy, not '$a'" >&2; exit 2 ;;
+      codex|claude|copilot|agy|pi) ;;
+      *) echo "--agents takes codex, claude, copilot, agy and pi, not '$a'" >&2; exit 2 ;;
     esac
   done
 fi
@@ -148,14 +151,20 @@ CODEX_COMMAND='codex () { if d=$( (unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE; g
 
 SKIPS=
 PLAIN=
+NOLEAD=
 for f in "$DIR"/*.md; do
   name=$(basename "$f" .md)
   case "$name" in
-    lead|worker|reviewer) fam=$AGENT ;;
+    lead|worker|reviewer)
+      fam=$AGENT
+      if [ "$AGENT" != codex ] && [ ! -f "$DIR/$AGENT-$name.md" ]; then
+        NOLEAD=1 # that family has no template for this role: leave the installed one
+        continue
+      fi ;;
     *) fam=${name%%-*} ;;
   esac
   case "$fam" in
-    codex|claude|copilot|agy)
+    codex|claude|copilot|agy|pi)
       if ! selected "$fam"; then SKIPS="$SKIPS$fam $name
 "; continue; fi ;;
     *) ;; # not a family template: always installed
@@ -187,7 +196,10 @@ for fam in $FAMILIES; do
   names=$(printf '%s' "$SKIPS" | sed -n "s/^$fam //p" | tr '\n' ' ' | sed -e 's/ $//' -e 's/ /, /g')
   [ -z "$names" ] || echo "skipped $names: $(reason "$fam")"
 done
-if [ -n "$PLAIN" ]; then
+if [ -n "$PLAIN" ] && [ -n "$NOLEAD" ]; then
+  echo "lead was not installed: $AGENT has no lead template; an installed lead stays as it is"
+  echo "worker and reviewer run $AGENT$WHERE; lead is left as it is"
+elif [ -n "$PLAIN" ]; then
   echo "lead, worker and reviewer run $AGENT$WHERE"
 else
   echo "lead, worker and reviewer were not installed; installed ones are left as they are"

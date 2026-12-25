@@ -51,7 +51,7 @@ clis() {
   mkdir -p "$d"
   for c in "$@"; do printf '#!/bin/sh\n' > "$d/$c"; chmod +x "$d/$c"; done
 }
-ALL="codex claude copilot agy"
+ALL="codex claude copilot agy pi"
 
 # seed <dir> <name> <command>: an already installed template.
 seed() {
@@ -73,6 +73,7 @@ home() { echo "$TMP/$1/home/.config/herdr-core/templates"; }
 has() { [ -f "$1" ] && grep -qF -- "$2" "$1"; }
 check() { if has "$2" "$3"; then pass "$1"; else fail "$1 ($2 should contain: $3)"; fi; }
 check_not() { if [ -f "$2" ] && ! grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should not contain: $3)"; fi; }
+check_re() { if [ -f "$2" ] && grep -qE -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should match: $3)"; fi; }
 
 # 1. No option, every CLI on PATH: the plain names run Codex, as before.
 clis default local $ALL
@@ -331,6 +332,59 @@ deploy plain --agent claude
 check "plain --agent claude: lead now runs Claude Code" "$T/lead.md" "command: claude"
 check "plain --agent claude: worker runs Claude Code" "$T/worker.md" "command: claude"
 
+# 4g. Pi: two templates (worker and reviewer), no lead.
+clis pifound local codex pi
+deploy pifound
+T=$(home pifound)
+check "pi found: pi-worker is installed" "$T/pi-worker.md" "name: pi-worker"
+check "pi found: pi-reviewer is installed" "$T/pi-reviewer.md" "name: pi-reviewer"
+check_not "pi found: no skip line for pi" "$TMP/pifound/stdout" "pi is not"
+if [ -f "$T/pi-lead.md" ]; then fail "pi found: there is no pi-lead"; else pass "pi found: no pi-lead is written"; fi
+
+clis pimissing local codex
+deploy pimissing
+T=$(home pimissing)
+if [ -f "$T/pi-worker.md" ]; then fail "pi missing: pi-worker should be skipped"; else pass "pi missing: pi-worker is skipped"; fi
+check "pi missing: one line for pi" "$TMP/pimissing/stdout" "skipped pi-reviewer, pi-worker: pi is not on PATH"
+
+clis pipick local codex
+deploy pipick --agents pi
+T=$(home pipick)
+check "--agents pi: pi-worker is installed without pi" "$T/pi-worker.md" "name: pi-worker"
+check "--agents pi: pi-reviewer is installed without pi" "$T/pi-reviewer.md" "name: pi-reviewer"
+if [ -f "$T/claude-lead.md" ]; then fail "--agents pi: claude-lead should be skipped"; else pass "--agents pi: claude-lead is skipped"; fi
+check "--agents pi: never-delete report names pi" "$TMP/pipick/stdout" "not on PATH: pi, used by pi-reviewer, pi-worker; left in place"
+
+clis piagent local codex pi
+T=$(home piagent)
+seed "$T" lead "codex --old"
+deploy piagent --agent pi
+check "--agent pi: worker keeps the name worker" "$T/worker.md" "name: worker"
+check "--agent pi: worker runs Pi" "$T/worker.md" "command: pi --no-approve"
+check "--agent pi: worker says it has no sandbox" "$T/worker.md" "has no sandbox"
+check "--agent pi: reviewer keeps the name reviewer" "$T/reviewer.md" "name: reviewer"
+check "--agent pi: reviewer has only read tools" "$T/reviewer.md" "command: pi --no-approve --no-extensions --no-skills --no-prompt-templates --no-mcp --tools read,grep,find,ls"
+check "--agent pi: the installed lead is left as it was" "$T/lead.md" "old lead"
+check "--agent pi: says the lead was not installed" "$TMP/piagent/stdout" "lead was not installed: pi has no lead template; an installed lead stays as it is"
+check "--agent pi: says worker and reviewer run pi" "$TMP/piagent/stdout" "worker and reviewer run pi; lead is left as it is"
+check_not "--agent pi: does not say the lead runs pi" "$TMP/piagent/stdout" "lead, worker and reviewer run pi"
+check_not "--agent pi: lead is not in a skip line" "$TMP/piagent/stdout" "skipped lead"
+check "--agent pi: pi-worker is installed too" "$T/pi-worker.md" "name: pi-worker"
+check "--agent pi: claude is skipped when not on PATH" "$TMP/piagent/stdout" "skipped claude-lead"
+
+clis pinolead local codex pi
+deploy pinolead --agent pi
+if [ -f "$(home pinolead)/lead.md" ]; then fail "--agent pi: no plain lead should be written"; else pass "--agent pi: no plain lead is written"; fi
+
+clis pinot local codex pi
+T=$(home pinot)
+seed "$T" worker "codex --old"
+deploy pinot --agent pi --agents codex
+check "--agent pi --agents codex: old worker is left as it was" "$T/worker.md" "old worker"
+check "--agent pi --agents codex: skip line names pi" "$TMP/pinot/stdout" "skipped pi-reviewer, pi-worker, reviewer, worker: pi is not in --agents"
+check "--agent pi --agents codex: says the plain names were not installed" "$TMP/pinot/stdout" "lead, worker and reviewer were not installed; installed ones are left as they are"
+check_not "--agent pi --agents codex: does not say they run pi" "$TMP/pinot/stdout" "run pi"
+
 # 4f. If the PATH check fails, nothing is installed.
 clis nocheck local $ALL
 if (HC_EXEC_FAIL=1; export HC_EXEC_FAIL; deploy nocheck); then fail "a failed PATH check should exit non-zero"; else pass "a failed PATH check exits non-zero"; fi
@@ -338,7 +392,7 @@ if [ -d "$(home nocheck)" ]; then fail "a failed PATH check should write nothing
 check "a failed PATH check says so" "$TMP/nocheck/stderr" "could not check PATH with hc exec; nothing installed"
 
 # 5. Bad values stop before anything is written.
-for bad in "--agent gemini" "--agent" "--bogus" "--agents gemini" "--agents codex,gemini" "--agents" "--agents=" \
+for bad in "--agent gemini" "--agent pi-worker" "--agents codex,pie" "--agent" "--bogus" "--agents gemini" "--agents codex,gemini" "--agents" "--agents=" \
     "--agents codex,,claude" "--agents ,codex" "--agents codex," "--agents=codex,_claude"; do
   name=$(echo "$bad" | tr -c 'a-z' '_')
   # shellcheck disable=SC2086 # split on purpose
@@ -351,6 +405,9 @@ done
 deploy space "--agents" "codex, claude"; rc=$?
 if [ "$rc" -eq 2 ]; then pass "'--agents \"codex, claude\"' exits 2"; else fail "'--agents \"codex, claude\"' should exit 2, not $rc"; fi
 check "a list with a space says why" "$TMP/space/stderr" "--agents needs names separated by commas"
+check "a bad --agent lists pi" "$TMP/bad__agent_gemini_/stderr" "--agent must be codex, claude, copilot, agy or pi, not 'gemini'"
+check "a bad --agents name lists pi" "$TMP/bad__agents_gemini_/stderr" "--agents takes codex, claude, copilot, agy and pi, not 'gemini'"
+check "usage lists pi" "$TMP/bad__bogus_/stderr" "[--agent codex|claude|copilot|agy|pi]"
 if [ -d "$TMP/space/home/.config" ]; then fail "a list with a space should write nothing"; else pass "a list with a space writes nothing"; fi
 
 # 6. The claude-*, copilot-* and agy-* files hold the same instructions as the plain ones,
@@ -361,10 +418,16 @@ for agent in claude copilot agy; do
     if [ "$(sed 1,5d "$HERE/templates/$role.md")" = "$b" ]; then pass "$agent-$role matches $role"; else fail "$agent-$role instructions differ from $role"; fi
   done
 done
+# pi-worker holds the worker rules and then the no-sandbox paragraph.
+n=$(sed 1,5d "$HERE/templates/worker.md" | wc -l)
+if [ "$(sed 1,5d "$HERE/templates/pi-worker.md" | head -n "$n")" = "$(sed 1,5d "$HERE/templates/worker.md")" ]; then pass "pi-worker starts with the worker rules"; else fail "pi-worker rules differ from worker"; fi
+check "pi-worker says it can run any command" "$HERE/templates/pi-worker.md" "it can run any command the user can"
+for role in worker reviewer; do check_re "pi-$role description ends with Runs Pi." "$HERE/templates/pi-$role.md" '^description: .*Runs Pi\.$'; done
+check "pi-reviewer prints its verdict" "$HERE/templates/pi-reviewer.md" "verdict: PASS <commit ID>"
+check_not "pi-reviewer does not hc send" "$HERE/templates/pi-reviewer.md" "using \`hc send"
 
 # 7. The claim text in each lead. These checks find the words, not their
 #    meaning, so each name says only what it finds.
-check_re() { if [ -f "$2" ] && grep -qE -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should match: $3)"; fi; }
 for lead in lead claude-lead copilot-lead agy-lead; do
   L="$HERE/templates/$lead.md"
   check_re "$lead step 1 mentions one commit for the claim" "$L" '^1\. .*claim the brief in one commit'
