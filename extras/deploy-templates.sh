@@ -155,6 +155,9 @@ reason() { # reason <family>: why it is skipped
   if [ -n "$AGENTS_SET" ]; then echo "$1 is not in --agents"; else echo "$1 is not on PATH$WHERE"; fi
 }
 
+# Names written, for the hc templates check. Kept by the caller after each
+# put_template: a function at the end of a pipeline runs in a subshell in sh,
+# so a variable it sets is lost.
 INSTALLED=
 put_template() { # put_template <name> < content
   if [ -n "$MACHINE" ]; then
@@ -162,7 +165,6 @@ put_template() { # put_template <name> < content
   else
     hc file write "$TDIR/$1.md" >/dev/null
   fi
-  INSTALLED="$INSTALLED $1"
   echo "installed $1$WHERE"
 }
 
@@ -198,6 +200,7 @@ for f in "$DIR"/*.md; do
         # That agent's version under the plain name; its lead starts plain-named helpers.
         sed -E -e "s/^name: $AGENT-/name: /" -e "s/ $AGENT-(worker|reviewer) \"/ \\1 \"/" \
           "$DIR/$AGENT-$name.md" | put_template "$name"
+        INSTALLED="$INSTALLED $name"
         continue
       fi ;;
   esac
@@ -207,6 +210,7 @@ for f in "$DIR"/*.md; do
   else
     put_template "$name" < "$f"
   fi
+  INSTALLED="$INSTALLED $name"
 done
 
 if [ -n "$CODEX_COMMITS" ] && [ -z "$GRANTED" ]; then

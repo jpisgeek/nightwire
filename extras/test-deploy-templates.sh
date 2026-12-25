@@ -5,6 +5,8 @@
 set -u
 
 HERE=$(cd "$(dirname "$0")" && pwd)
+# The stand-in reads these; a value from your shell could point it at a real folder.
+unset CORE_XDG REMOTE_XDG CALLER_XDG HC_EXEC_FAIL HC_TEMPLATES_EMPTY HC_TEMPLATES_HIDE
 TMP=$(mktemp -d) || { echo "cannot make a temporary folder" >&2; exit 1; }
 [ -n "$TMP" ] && [ -d "$TMP" ] || { echo "cannot make a temporary folder" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
@@ -22,7 +24,8 @@ cat > "$TMP/bin/hc" <<'EOF'
 #     folder are the ones "on PATH" there. With --on M it runs in $OUT/M.
 #     HC_EXEC_FAIL=1 makes it fail.
 #   templates [--json]: lists the *.md files in the folder herdr-core reads,
-#     as JSON. HC_TEMPLATES_EMPTY=1 lists none.
+#     as JSON. HC_TEMPLATES_EMPTY=1 lists none; HC_TEMPLATES_HIDE="a b" leaves
+#     out those names.
 core_env() { # core_env <M or local>: set HOME and XDG_CONFIG_HOME as herdr-core has them
   if [ "$1" != local ]; then HOME="$OUT/$1"; x=${REMOTE_XDG:-}; else x=${CORE_XDG:-}; fi
   if [ -n "$x" ]; then XDG_CONFIG_HOME=$x; export XDG_CONFIG_HOME; else unset XDG_CONFIG_HOME; fi
@@ -37,7 +40,9 @@ list() { # list <M or local>
   if [ -z "${HC_TEMPLATES_EMPTY:-}" ]; then
     for f in "$c/herdr-core/templates"/*.md; do
       [ -f "$f" ] || continue
-      printf '%s{"command":"x","description":"d","name":"%s"}' "$sep" "$(basename "$f" .md)"
+      n=$(basename "$f" .md)
+      case " ${HC_TEMPLATES_HIDE:-} " in *" $n "*) continue ;; esac
+      printf '%s{"command":"x","description":"d","name":"%s"}' "$sep" "$n"
       sep=,
     done
   fi
@@ -460,6 +465,18 @@ if (HC_TEMPLATES_EMPTY=1; export HC_TEMPLATES_EMPTY; deploy unlisted); then fail
 check "it names what hc templates does not list" "$TMP/unlisted/stderr" "but hc templates there does not list: "
 check "it names the folder it wrote" "$TMP/unlisted/stderr" "installed in $(home unlisted)"
 check_not "it does not claim that Herdr lists them" "$TMP/unlisted/stdout" "lists every template installed"
+
+# 4i. A partial listing fails too, also for templates written through a pipe
+# (the plain names under --agent, the Codex lead and worker under --codex-commits).
+clis hidepi local $ALL
+if (HC_TEMPLATES_HIDE=worker; export HC_TEMPLATES_HIDE; deploy hidepi --agent pi); then fail "--agent pi, plain worker not listed: exits non-zero"; else pass "--agent pi, plain worker not listed: exits non-zero"; fi
+check_line "--agent pi, plain worker not listed: it is named" "$TMP/hidepi/stderr" "installed in $(home hidepi), but hc templates there does not list: worker"
+clis hidecc local $ALL
+if (HC_TEMPLATES_HIDE=lead; export HC_TEMPLATES_HIDE; deploy hidecc --codex-commits); then fail "--codex-commits, lead not listed: exits non-zero"; else pass "--codex-commits, lead not listed: exits non-zero"; fi
+check_line "--codex-commits, lead not listed: it is named" "$TMP/hidecc/stderr" "installed in $(home hidecc), but hc templates there does not list: lead"
+clis hideprefix local $ALL
+if (HC_TEMPLATES_HIDE=claude-lead; export HC_TEMPLATES_HIDE; deploy hideprefix --agent claude); then fail "a prefixed template not listed: exits non-zero"; else pass "a prefixed template not listed: exits non-zero"; fi
+check_line "a prefixed template not listed: it is named" "$TMP/hideprefix/stderr" "installed in $(home hideprefix), but hc templates there does not list: claude-lead"
 
 # 5. Bad values stop before anything is written.
 for bad in "--agent gemini" "--agent pi-worker" "--agents codex,pie" "--agent" "--bogus" "--agents gemini" "--agents codex,gemini" "--agents" "--agents=" \
