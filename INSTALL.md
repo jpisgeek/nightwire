@@ -394,10 +394,14 @@ Known limits:
   helper's first message is not sent.
 - In interactive Pi, a message that starts with `!` runs as a shell command,
   also in `pi-reviewer`. A message that starts with a Pi command, such as
-  `/name` or `/model`, runs that command with the whole text. Text that an
-  agent sends with `hc send` starts with its `<hc ...>` tag, so this applies
-  to text that a person types or sends from a plain shell. Never start such
-  text with `!` or `/`.
+  `/name` or `/model`, runs that command with the whole text. `hc send` wraps
+  the text in an `<hc ...>` tag only when an agent terminal sends to an agent,
+  and never when `notes = false` is set in Herdr Core's `config.toml`. Text
+  from a plain shell or a script, and every message when notes are off,
+  reaches Pi as typed. So never start text sent to a Pi helper with `!` or `/`.
+- Pi draws a tool call before it runs it. In `pi-reviewer`, a refused call
+  still shows on the screen as a command line or an edit diff, followed by
+  `Tool <name> not found`. The call did not run.
 - If ripgrep and fd are not on PATH, Pi downloads them from GitHub on first
   use. Install them first, or set `PI_OFFLINE=1` in the environment that
   herdr-core starts templates with.
