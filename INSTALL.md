@@ -352,8 +352,9 @@ Pi has no sandbox, no permission prompts and no deny rules. `pi-worker`
 (`pi --no-approve`) can run any command your user can, so run it only in a
 disposable VM or container. `--no-approve` skips Pi's project-trust question
 and does not approve the project's `.pi` content. `pi-worker` still loads your
-own Pi extensions and settings; `pi-reviewer` loads neither. Both read the
-project's `AGENTS.md` and `CLAUDE.md`. `pi-reviewer` starts Pi with
+own Pi extensions and settings. `pi-reviewer` loads your Pi settings, which
+give its provider and model. Both read the project's `AGENTS.md` and
+`CLAUDE.md`. `pi-reviewer` starts Pi with
 only its `read`, `grep`, `find` and `ls` tools, and with no extensions, skills,
 prompt templates or MCP servers. Pi's tool list limits it, not a sandbox. It
 cannot run `git` or `hc`, so the lead gives it the full commit ID, the diff as
@@ -405,8 +406,9 @@ Known limits:
 - If ripgrep and fd are not on PATH, Pi downloads them from GitHub on first
   use. Install them first, or set `PI_OFFLINE=1` in the environment that
   herdr-core starts templates with.
-- End a Pi helper with `hc kill <t>`. A `/quit` sent with `hc send` arrives
-  wrapped in hc tags, so Pi does not read it as a command.
+- End a Pi helper with `hc kill <t>` (or `hc keys <t> ctrl+d`). Do not rely
+  on a sent `/quit`: it is wrapped, and then not a command, only when an agent
+  terminal sends to an agent; otherwise Pi runs it.
 
 `sh extras/test-deploy-templates.sh` checks the script against a stand-in
 `hc`, without touching your templates.

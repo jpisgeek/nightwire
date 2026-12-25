@@ -73,6 +73,7 @@ home() { echo "$TMP/$1/home/.config/herdr-core/templates"; }
 has() { [ -f "$1" ] && grep -qF -- "$2" "$1"; }
 check() { if has "$2" "$3"; then pass "$1"; else fail "$1 ($2 should contain: $3)"; fi; }
 check_not() { if [ -f "$2" ] && ! grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should not contain: $3)"; fi; }
+check_line() { if [ -f "$2" ] && grep -qxF -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should have the exact line: $3)"; fi; }
 check_re() { if [ -f "$2" ] && grep -qE -- "$3" "$2"; then pass "$1"; else fail "$1 ($2 should match: $3)"; fi; }
 
 # 1. No option, every CLI on PATH: the plain names run Codex, as before.
@@ -338,6 +339,8 @@ deploy pifound
 T=$(home pifound)
 check "pi found: pi-worker is installed" "$T/pi-worker.md" "name: pi-worker"
 check "pi found: pi-reviewer is installed" "$T/pi-reviewer.md" "name: pi-reviewer"
+check_line "pi found: pi-reviewer command line" "$T/pi-reviewer.md" "command: pi --no-approve --no-extensions --no-skills --no-prompt-templates --no-mcp --tools read,grep,find,ls"
+check_line "pi found: pi-worker command line" "$T/pi-worker.md" "command: pi --no-approve"
 check_not "pi found: no skip line for pi" "$TMP/pifound/stdout" "pi is not"
 if [ -f "$T/pi-lead.md" ]; then fail "pi found: there is no pi-lead"; else pass "pi found: no pi-lead is written"; fi
 
@@ -360,10 +363,10 @@ T=$(home piagent)
 seed "$T" lead "codex --old"
 deploy piagent --agent pi
 check "--agent pi: worker keeps the name worker" "$T/worker.md" "name: worker"
-check "--agent pi: worker runs Pi" "$T/worker.md" "command: pi --no-approve"
+check_line "--agent pi: worker runs Pi" "$T/worker.md" "command: pi --no-approve"
 check "--agent pi: worker says it has no sandbox" "$T/worker.md" "has no sandbox"
 check "--agent pi: reviewer keeps the name reviewer" "$T/reviewer.md" "name: reviewer"
-check "--agent pi: reviewer has only read tools" "$T/reviewer.md" "command: pi --no-approve --no-extensions --no-skills --no-prompt-templates --no-mcp --tools read,grep,find,ls"
+check_line "--agent pi: reviewer has only read tools" "$T/reviewer.md" "command: pi --no-approve --no-extensions --no-skills --no-prompt-templates --no-mcp --tools read,grep,find,ls"
 check "--agent pi: the installed lead is left as it was" "$T/lead.md" "old lead"
 check "--agent pi: says the lead was not installed" "$TMP/piagent/stdout" "lead was not installed: pi has no lead template; an installed lead stays as it is"
 check "--agent pi: says worker and reviewer run pi" "$TMP/piagent/stdout" "worker and reviewer run pi; lead is left as it is"
@@ -424,7 +427,8 @@ if [ "$(sed 1,5d "$HERE/templates/pi-worker.md" | head -n "$n")" = "$(sed 1,5d "
 check "pi-worker says it can run any command" "$HERE/templates/pi-worker.md" "it can run any command the user can"
 for role in worker reviewer; do check_re "pi-$role description ends with Runs Pi." "$HERE/templates/pi-$role.md" '^description: .*Runs Pi\.$'; done
 check "pi-reviewer prints its verdict" "$HERE/templates/pi-reviewer.md" "verdict: PASS <commit ID>"
-check_not "pi-reviewer does not hc send" "$HERE/templates/pi-reviewer.md" "using \`hc send"
+if grep -qi "hc send" "$HERE/templates/pi-reviewer.md"; then fail "pi-reviewer has no hc send instruction"; else pass "pi-reviewer has no hc send instruction"; fi
+check_line "pi-reviewer says it has only the read tools" "$HERE/templates/pi-reviewer.md" "- You have only read, grep, find and ls. You cannot run git, hc or any other command."
 
 # 7. The claim text in each lead. These checks find the words, not their
 #    meaning, so each name says only what it finds.
