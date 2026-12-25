@@ -58,6 +58,14 @@ report.
 
 *Added with the Pi worker and reviewer templates.*
 
+`sh extras/test-deploy-templates.sh` also plays herdr-core with its own
+`XDG_CONFIG_HOME`: none, a custom folder, a relative one (ignored), your shell's
+own (not used) and one on another machine. Each install must land in the folder
+herdr-core reads. A case where `hc templates` lists nothing must exit with an
+error that names the templates and the folder. It never touches your templates.
+
+*Added with the templates-folder fix.*
+
 ## 2. Drive the layout headlessly
 
 `herdr-app do` runs the same commands the buttons run, so you can walk the

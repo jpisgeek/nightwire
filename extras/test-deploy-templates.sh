@@ -12,17 +12,43 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" || exit 1
 cat > "$TMP/bin/hc" <<'EOF'
 #!/bin/sh
-# Stand-in hc.
-#   file write <path>: stores stdin at <path> (the case's HOME is temporary).
-#   file write --on M <path>: stores stdin at $OUT/M/<path>; $OUT/M plays M's home.
-#   exec [--on M] [--] argv: runs argv with only $CLI/<M or local> and the system
-#     folders on PATH, so the CLIs in that folder are the ones "on PATH" there.
-#     With --on M it runs in $OUT/M. HC_EXEC_FAIL=1 makes it fail.
-#   anything else: an empty template list.
+# Stand-in hc. It plays herdr-core with its own environment: locally its
+# XDG_CONFIG_HOME is $CORE_XDG (unset when empty), not the caller's; on machine
+# M its home is $OUT/M and its XDG_CONFIG_HOME is $REMOTE_XDG.
+#   file write [--on M] <path>: stores stdin at <path> when it is absolute;
+#     a relative path starts at $OUT/M with --on M.
+#   exec [--on M] [--] argv: runs argv in herdr-core's environment, with only
+#     $CLI/<M or local> and the system folders on PATH, so the CLIs in that
+#     folder are the ones "on PATH" there. With --on M it runs in $OUT/M.
+#     HC_EXEC_FAIL=1 makes it fail.
+#   templates [--json]: lists the *.md files in the folder herdr-core reads,
+#     as JSON. HC_TEMPLATES_EMPTY=1 lists none.
+core_env() { # core_env <M or local>: set HOME and XDG_CONFIG_HOME as herdr-core has them
+  if [ "$1" != local ]; then HOME="$OUT/$1"; x=${REMOTE_XDG:-}; else x=${CORE_XDG:-}; fi
+  if [ -n "$x" ]; then XDG_CONFIG_HOME=$x; export XDG_CONFIG_HOME; else unset XDG_CONFIG_HOME; fi
+  export HOME
+}
+list() { # list <M or local>
+  core_env "$1"
+  c=${XDG_CONFIG_HOME:-}
+  case "$c" in /*) ;; *) c=$HOME/.config ;; esac
+  printf '{"templates":['
+  sep=
+  if [ -z "${HC_TEMPLATES_EMPTY:-}" ]; then
+    for f in "$c/herdr-core/templates"/*.md; do
+      [ -f "$f" ] || continue
+      printf '%s{"command":"x","description":"d","name":"%s"}' "$sep" "$(basename "$f" .md)"
+      sep=,
+    done
+  fi
+  printf ']}\n'
+}
 case "$1" in
   file)
     shift 2
-    if [ "$1" = "--on" ]; then dest="$OUT/$2/$3"; else dest=$1; fi
+    on=local
+    if [ "$1" = "--on" ]; then on=$2; shift 2; fi
+    case "$1" in /*) dest=$1 ;; *) if [ "$on" = local ]; then dest=$1; else dest="$OUT/$on/$1"; fi ;; esac
     mkdir -p "$(dirname "$dest")"
     cat > "$dest" ;;
   exec)
@@ -31,9 +57,11 @@ case "$1" in
     on=local
     if [ "$1" = "--on" ]; then on=$2; shift 2; fi
     [ "$1" != "--" ] || shift
-    if [ "$1" = hc ]; then echo '{"templates":[]}'; exit 0; fi
+    if [ "$1" = hc ] && [ "$2" = templates ]; then list "$on"; exit 0; fi
     if [ "$on" != local ]; then mkdir -p "$OUT/$on"; cd "$OUT/$on" || exit 1; fi
+    core_env "$on"
     PATH="$CLI/$on:/usr/bin:/bin" exec "$@" ;;
+  templates) list local ;;
   *) echo '{"templates":[]}' ;;
 esac
 EOF
@@ -63,8 +91,13 @@ seed() {
 deploy() {
   case_dir="$TMP/$1"; shift
   mkdir -p "$case_dir/home" "$case_dir/cli/local"
-  HOME="$case_dir/home" OUT="$case_dir/out" CLI="$case_dir/cli" PATH="$TMP/bin:$PATH" \
-    sh "$HERE/deploy-templates.sh" "$@" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  # The caller's XDG_CONFIG_HOME is $CALLER_XDG (unset when empty): never the one this test runs with.
+  (
+    unset XDG_CONFIG_HOME
+    if [ -n "${CALLER_XDG:-}" ]; then XDG_CONFIG_HOME=$CALLER_XDG; export XDG_CONFIG_HOME; fi
+    HOME="$case_dir/home" OUT="$case_dir/out" CLI="$case_dir/cli" PATH="$TMP/bin:$PATH" \
+      sh "$HERE/deploy-templates.sh" "$@" > "$case_dir/stdout" 2> "$case_dir/stderr"
+  )
 }
 # home <case>: the case's local templates folder.
 home() { echo "$TMP/$1/home/.config/herdr-core/templates"; }
@@ -393,6 +426,40 @@ clis nocheck local $ALL
 if (HC_EXEC_FAIL=1; export HC_EXEC_FAIL; deploy nocheck); then fail "a failed PATH check should exit non-zero"; else pass "a failed PATH check exits non-zero"; fi
 if [ -d "$(home nocheck)" ]; then fail "a failed PATH check should write nothing"; else pass "a failed PATH check writes nothing"; fi
 check "a failed PATH check says so" "$TMP/nocheck/stderr" "could not check PATH with hc exec; nothing installed"
+
+# 4h. The templates folder is the one herdr-core reads (its XDG_CONFIG_HOME),
+# and hc templates must list what was installed.
+clis xdgnone local $ALL
+if deploy xdgnone; then pass "no XDG_CONFIG_HOME: exits 0"; else fail "no XDG_CONFIG_HOME: exits 0 ($(cat "$TMP/xdgnone/stderr"))"; fi
+check "no XDG_CONFIG_HOME: installed under ~/.config" "$(home xdgnone)/lead.md" "name: lead"
+check "no XDG_CONFIG_HOME: hc templates lists them" "$TMP/xdgnone/stdout" "hc templates lists every template installed (folder $(home xdgnone))"
+
+clis xdgcore local $ALL
+(CORE_XDG="$TMP/xdgcore/xdg"; export CORE_XDG; deploy xdgcore)
+check "herdr-core with XDG_CONFIG_HOME: installed in that folder" "$TMP/xdgcore/xdg/herdr-core/templates/lead.md" "name: lead"
+if [ -e "$(home xdgcore)" ]; then fail "herdr-core with XDG_CONFIG_HOME: nothing under ~/.config"; else pass "herdr-core with XDG_CONFIG_HOME: nothing under ~/.config"; fi
+check "herdr-core with XDG_CONFIG_HOME: hc templates lists them" "$TMP/xdgcore/stdout" "hc templates lists every template installed (folder $TMP/xdgcore/xdg/herdr-core/templates)"
+
+clis xdgcaller local $ALL
+(CALLER_XDG="$TMP/xdgcaller/mine"; export CALLER_XDG; deploy xdgcaller)
+check "your shell's XDG_CONFIG_HOME is not used: installed where herdr-core reads" "$(home xdgcaller)/lead.md" "name: lead"
+if [ -e "$TMP/xdgcaller/mine" ]; then fail "your shell's XDG_CONFIG_HOME gets nothing"; else pass "your shell's XDG_CONFIG_HOME gets nothing"; fi
+
+clis xdgrel local $ALL
+(CORE_XDG="relative/cfg"; export CORE_XDG; deploy xdgrel)
+check "a relative XDG_CONFIG_HOME is ignored" "$(home xdgrel)/lead.md" "name: lead"
+
+clis xdgremote my-mini $ALL
+(REMOTE_XDG="$TMP/xdgremote/out/my-mini/cfg"; export REMOTE_XDG; deploy xdgremote my-mini)
+check "another machine with XDG_CONFIG_HOME: installed in that folder" "$TMP/xdgremote/out/my-mini/cfg/herdr-core/templates/lead.md" "name: lead"
+if [ -e "$TMP/xdgremote/out/my-mini/.config" ]; then fail "another machine with XDG_CONFIG_HOME: nothing under its ~/.config"; else pass "another machine with XDG_CONFIG_HOME: nothing under its ~/.config"; fi
+check "another machine: hc templates there lists them" "$TMP/xdgremote/stdout" "hc templates on my-mini lists every template installed"
+
+clis unlisted local $ALL
+if (HC_TEMPLATES_EMPTY=1; export HC_TEMPLATES_EMPTY; deploy unlisted); then fail "templates that hc templates does not list: exits non-zero"; else pass "templates that hc templates does not list: exits non-zero"; fi
+check "it names what hc templates does not list" "$TMP/unlisted/stderr" "but hc templates there does not list: "
+check "it names the folder it wrote" "$TMP/unlisted/stderr" "installed in $(home unlisted)"
+check_not "it does not claim that Herdr lists them" "$TMP/unlisted/stdout" "lists every template installed"
 
 # 5. Bad values stop before anything is written.
 for bad in "--agent gemini" "--agent pi-worker" "--agents codex,pie" "--agent" "--bogus" "--agents gemini" "--agents codex,gemini" "--agents" "--agents=" \

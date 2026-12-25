@@ -228,6 +228,13 @@ sh extras/deploy-templates.sh             # this computer
 sh extras/deploy-templates.sh my-studio   # another machine (macOS or Linux)
 ```
 
+The script writes to the folder herdr-core reads on that machine:
+`$XDG_CONFIG_HOME/herdr-core/templates` when herdr-core runs with
+`XDG_CONFIG_HOME` set, else `~/.config/herdr-core/templates`. It asks herdr-core
+through `hc exec`, so your shell's own `XDG_CONFIG_HOME` does not matter. Then
+it checks that `hc templates` there lists every template it installed. If one
+is missing, it names it and the folder, and exits with an error.
+
 Then `hc run --bg --name review --label role=reviewer reviewer "<task>"`
 starts a reviewer with its instructions. The lead template opens with a
 six-step routine that puts the record-keeping first and ends each helper
@@ -310,7 +317,9 @@ PATH, with the templates that use it:
 not on PATH: agy, used by agy-lead, agy-reviewer, agy-worker; left in place
 ```
 
-To remove one, delete its file from `~/.config/herdr-core/templates`.
+To remove one, delete its file from that templates folder (the script prints it).
+Herdr Core 0.1.23 lists a template whose CLI is missing in `hc templates` with
+no reason, so the `not on PATH` lines are the check for that.
 
 The optional `--codex-commits` flag to `sh extras/deploy-templates.sh` is off
 by default. It gives installed Codex leads and workers in a linked worktree

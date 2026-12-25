@@ -1,6 +1,11 @@
 #!/bin/sh
 # Optional. Copies the role templates in extras/templates into a machine's
 # herdr-core templates folder, so that `hc run reviewer "<task>"` works there.
+# The folder is the one herdr-core reads on that machine:
+# $XDG_CONFIG_HOME/herdr-core/templates as herdr-core's own environment has it,
+# or ~/.config/herdr-core/templates without it. The script asks through
+# `hc exec`, so your shell's XDG_CONFIG_HOME does not matter. After the copy it
+# checks that `hc templates` there lists each template it installed.
 # Same-named templates are replaced; others are left alone. Run it on every
 # machine whose agents start helpers.
 #
@@ -96,9 +101,15 @@ on_target() {
   if [ -n "$MACHINE" ]; then hc exec --on "$MACHINE" -- "$@"; else hc exec -- "$@"; fi
 }
 
-# Remote paths start at that machine's home.
-if [ -n "$MACHINE" ]; then TDIR=.config/herdr-core/templates; else TDIR=$HOME/.config/herdr-core/templates; fi
 WHERE=${MACHINE:+ on $MACHINE}
+
+# The templates folder herdr-core reads on the target, from herdr-core's own
+# environment (hc exec runs there). A relative XDG_CONFIG_HOME is ignored, as
+# the XDG Base Directory rules say.
+# shellcheck disable=SC2016 # expanded on the target
+FOLDER='c=${XDG_CONFIG_HOME:-}
+case "$c" in /*) ;; *) c=$HOME/.config ;; esac
+printf "%s\n" "$c/herdr-core/templates"'
 
 # Which family CLIs are on the target's PATH. Prints "found <cli>" or "missing <cli>".
 # shellcheck disable=SC2016 # expanded on the target
@@ -129,18 +140,29 @@ for c in $FAMILIES; do
   fi
 done
 
+if ! TDIR=$(on_target sh -c "$FOLDER"); then
+  echo "could not find the templates folder$WHERE with hc exec; nothing installed" >&2
+  exit 1
+fi
+case "$TDIR" in
+  /*/herdr-core/templates) ;;
+  *) echo "could not find the templates folder$WHERE with hc exec (got '$TDIR'); nothing installed" >&2; exit 1 ;;
+esac
+
 if [ -n "$AGENTS_SET" ]; then SELECTED=",$AGENTS,"; else SELECTED="$FOUND,"; fi
 selected() { case "$SELECTED" in *",$1,"*) return 0 ;; esac; return 1; }
 reason() { # reason <family>: why it is skipped
   if [ -n "$AGENTS_SET" ]; then echo "$1 is not in --agents"; else echo "$1 is not on PATH$WHERE"; fi
 }
 
+INSTALLED=
 put_template() { # put_template <name> < content
   if [ -n "$MACHINE" ]; then
     hc file write --on "$MACHINE" "$TDIR/$1.md" >/dev/null
   else
     hc file write "$TDIR/$1.md" >/dev/null
   fi
+  INSTALLED="$INSTALLED $1"
   echo "installed $1$WHERE"
 }
 
@@ -220,6 +242,23 @@ printf '%s\n' "$missing" | awk -v where="$WHERE" '
   }
   END { for (i = 1; i <= k; i++) print "not on PATH" where ": " o[i] ", used by " n[o[i]] "; left in place" }'
 
+# Herdr must see what was installed: each name must be in `hc templates` there.
+if ! listed=$(on_target hc templates --json); then
+  echo "installed in $TDIR$WHERE, but could not run hc templates there" >&2
+  exit 1
+fi
+names=$(printf '%s\n' "$listed" | grep -o '"name": *"[^"\\]*"' | sed 's/.*"\([^"]*\)"$/\1/')
+unlisted=
+for t in $INSTALLED; do
+  printf '%s\n' "$names" | grep -qxF -- "$t" || unlisted="$unlisted $t"
+done
+if [ -n "$unlisted" ]; then
+  echo "installed in $TDIR$WHERE, but hc templates there does not list:$unlisted" >&2
+  echo "herdr-core may read another folder: check XDG_CONFIG_HOME where herdr-core runs, then run this again" >&2
+  exit 1
+fi
+echo "hc templates$WHERE lists every template installed (folder $TDIR)"
 
-# A template herdr-core cannot use is listed with the reason.
-if [ -n "$MACHINE" ]; then hc exec --on "$MACHINE" hc templates; else hc templates; fi
+# Herdr Core 0.1.23 lists a template whose CLI is missing with no reason: the
+# "not on PATH" lines above are the check for that.
+on_target hc templates
