@@ -356,8 +356,9 @@ only its `read`, `grep`, `find` and `ls` tools, and with no extensions, skills,
 prompt templates or MCP servers. Pi's tool list limits it, not a sandbox. It
 cannot run `git` or `hc`, so the lead gives it the full commit ID, the diff as
 a file and a folder that holds that commit. It prints its verdict on its
-screen, and the lead reads it with `hc read`. Herdr templates cannot pass a
-model or other start arguments, so Pi uses the model in its own settings.
+screen, and the lead reads it with `hc read`. Herdr reports no model for any
+agent, so the panels show none; Pi uses the model in its own settings unless
+you add `--model` to the template's `command:` line.
 
 One Herdr space per project, with its lead in its own tab. Start the lead
 from inside the project's space, in the project's repo or a worktree, never
