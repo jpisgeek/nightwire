@@ -394,8 +394,10 @@ Known limits:
 - Pi must report its status to Herdr. If you set `PI_PROGRAM_STATUS=0`, a Pi
   helper's first message is not sent.
 - In interactive Pi, a message that starts with `!` runs as a shell command,
-  also in `pi-reviewer`. A message that starts with a Pi command, such as
-  `/name` or `/model`, runs that command with the whole text. `hc send` wraps
+  also in `pi-reviewer`. A message that starts with a Pi command that takes
+  an argument, such as `/name` or `/model`, runs it with the rest of the text
+  as its argument. A message that is only a command word, such as `/quit` or
+  `/new`, runs that command. `hc send` wraps
   the text in an `<hc ...>` tag only when an agent terminal sends to an agent,
   and never when `notes = false` is set in Herdr Core's `config.toml`. Text
   from a plain shell or a script, and every message when notes are off,
