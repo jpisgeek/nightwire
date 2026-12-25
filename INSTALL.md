@@ -351,7 +351,9 @@ outside its worktree. Use Codex where you need a sandbox.
 Pi has no sandbox, no permission prompts and no deny rules. `pi-worker`
 (`pi --no-approve`) can run any command your user can, so run it only in a
 disposable VM or container. `--no-approve` skips Pi's project-trust question
-and does not approve the project's `.pi` content. `pi-reviewer` starts Pi with
+and does not approve the project's `.pi` content. `pi-worker` still loads your
+own Pi extensions and settings; `pi-reviewer` loads neither. Both read the
+project's `AGENTS.md` and `CLAUDE.md`. `pi-reviewer` starts Pi with
 only its `read`, `grep`, `find` and `ls` tools, and with no extensions, skills,
 prompt templates or MCP servers. Pi's tool list limits it, not a sandbox. It
 cannot run `git` or `hc`, so the lead gives it the full commit ID, the diff as
@@ -390,6 +392,15 @@ Known limits:
 - Copilot commits only with its own `Co-authored-by: Copilot` line.
 - Pi must report its status to Herdr. If you set `PI_PROGRAM_STATUS=0`, a Pi
   helper's first message is not sent.
+- In interactive Pi, a message that starts with `!` runs as a shell command,
+  also in `pi-reviewer`. A message that starts with a Pi command, such as
+  `/name` or `/model`, runs that command with the whole text. Text that an
+  agent sends with `hc send` starts with its `<hc ...>` tag, so this applies
+  to text that a person types or sends from a plain shell. Never start such
+  text with `!` or `/`.
+- If ripgrep and fd are not on PATH, Pi downloads them from GitHub on first
+  use. Install them first, or set `PI_OFFLINE=1` in the environment that
+  herdr-core starts templates with.
 - End a Pi helper with `hc kill <t>`. A `/quit` sent with `hc send` arrives
   wrapped in hc tags, so Pi does not read it as a command.
 
